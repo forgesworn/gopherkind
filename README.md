@@ -2,6 +2,8 @@
 
 Gopherholes served from Nostr relays.
 
+**Needs:** Node.js 24+. Nostr relays (SOCKS proxy optional) and a Nostr key to sign documents; you run the HTTP bridge yourself. No money.
+
 [![ci](https://github.com/forgesworn/gopherkind/actions/workflows/ci.yml/badge.svg)](https://github.com/forgesworn/gopherkind/actions/workflows/ci.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![node >= 24](https://img.shields.io/badge/node-%3E%3D24-brightgreen.svg)](https://nodejs.org)

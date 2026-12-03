@@ -11,6 +11,8 @@
 > Formerly named burrow; renamed before first release, so no published
 > version ever carried the old name.
 
+Needs: Node.js 24+. Nostr relays (SOCKS proxy optional) and a Nostr key to sign documents; you run the HTTP bridge yourself. No money.
+
 ## ForgeSworn ecosystem
 
 - [ForgeSworn library guide](https://forgesworn.dev/llms.txt): Find related libraries, tools and integration guides by task and runtime.
