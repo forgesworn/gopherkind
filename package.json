@@ -65,7 +65,7 @@
   "dependencies": {
     "nostr-tools": "2.23.9",
     "socks-proxy-agent": "^10.1.0",
-    "ws": "8.21.3"
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.12",
