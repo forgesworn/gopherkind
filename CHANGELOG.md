@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.16.9 (2026-12-10)
+
+Dependency updates only; the behaviour is as in 0.16.8.
+
+- `ws` 8.23.1. Earlier versions answered every ping with a pong and set no
+  limit, so a relay that flooded the bridge with pings could exhaust its
+  memory ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)).
+- `ip-address` 10.7.7, which only the SOCKS client uses. The advisories
+  against 10.7.3 and earlier are about classifying addresses, which
+  gopherkind does not use it for, so audits are the reason it moves.
+- `socks-proxy-agent` 10.1.0 (from 8.0.5), which carries the `--proxy` route.
+
 ## 0.16.8 (2026-08-07)
 
 - relay connections can be routed through a SOCKS5 proxy with `--proxy
