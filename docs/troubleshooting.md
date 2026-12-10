@@ -105,6 +105,13 @@ an explicit contract. Behind a reverse proxy every request arrives from
 loopback, so operator trust must be switched off or every visitor would be
 treated as you.
 
+**Every visitor gets `429 slow down` behind a proxy.** Without
+`--http-behind-proxy` the bridge sees only the proxy's address, so all
+visitors share one rate limit. Pass `--http-behind-proxy` with an HTTPS
+`--http-url` and `--no-local-trust`, and have the proxy replace
+`X-Forwarded-For` with the single client address. Add `--no-identity` as well
+if the bridge should not offer sign-in.
+
 **`--hostname is required when --host is a wildcard address`.** Gopher menus
 carry an absolute host and port. Binding to `0.0.0.0` gives the bridge no way
 to guess which name clients use.

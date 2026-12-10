@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { createServer } from 'node:net'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 
@@ -151,6 +152,72 @@ test('public HTTP identity requires an explicit safe proxy contract', () => {
   ])
   assert.notEqual(badOrigin.status, 0)
   assert.match(badOrigin.out, /without a path/)
+})
+
+test('a proxied bridge can keep sign-in off and still limit each visitor', async () => {
+  // A public bridge that does not offer sign-in still sits behind a TLS proxy,
+  // and every request then arrives from the proxy's address. Without trusting
+  // the proxy's single client address, all visitors shared one rate limit.
+  const httpPort = await new Promise<number>((resolve, reject) => {
+    const probe = createServer()
+    probe.once('error', reject)
+    probe.listen(0, '127.0.0.1', () => {
+      const address = probe.address()
+      probe.close(() => resolve(typeof address === 'object' && address ? address.port : 0))
+    })
+  })
+  const child = spawn(
+    'node',
+    [
+      srcCli,
+      'serve',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      '0',
+      '--http-port',
+      String(httpPort),
+      '--no-gemini',
+      '--no-identity',
+      '--no-local-trust',
+      '--http-behind-proxy',
+      '--http-url',
+      'https://bridge.example',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  )
+  let output = ''
+  const ready = new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error(`server did not start:\n${output}`)), 10_000)
+    const collect = (chunk: Buffer): void => {
+      output += chunk.toString('utf8')
+      if (output.includes('HTTP identity is OFF')) {
+        clearTimeout(timeout)
+        resolve()
+      }
+    }
+    child.stdout.on('data', collect)
+    child.stderr.on('data', collect)
+    child.once('exit', () => reject(new Error(`server exited:\n${output}`)))
+  })
+  try {
+    await ready
+    assert.match(output, /HTTP identity is OFF behind the TLS proxy at https:\/\/bridge\.example/)
+    const base = `http://127.0.0.1:${httpPort}`
+    const visit = (from: string): Promise<number> =>
+      fetch(`${base}/nip07/connect`, { headers: { 'x-forwarded-for': from } }).then((r) => {
+        void r.body?.cancel()
+        return r.status
+      })
+    const first = await visit('198.51.100.30')
+    assert.equal(first, 404, 'sign-in is off, so the NIP-07 connection page is not offered')
+    let limited = false
+    for (let i = 0; i < 80 && !limited; i++) limited = (await visit('198.51.100.30')) === 429
+    assert.ok(limited, 'one visitor exhausts their own allowance')
+    assert.equal(await visit('198.51.100.31'), 404, 'another visitor keeps theirs')
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+  }
 })
 
 test('post accepts --as, so a note can name the identity it claims', () => {

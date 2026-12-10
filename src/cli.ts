@@ -235,7 +235,6 @@ if (command === 'serve') {
     if (!values['no-local-trust']) {
       fail('--http-behind-proxy requires --no-local-trust')
     }
-    if (values['no-identity']) fail('--http-behind-proxy conflicts with --no-identity')
   }
   const trustLoopback = bindIsLoopback || values['trust-loopback-anyway']
   if (!bindIsLoopback && !values['no-local-trust'] && !values['trust-loopback-anyway']) {
@@ -345,8 +344,12 @@ if (command === 'serve') {
         `gopherkind: http on ${values.host}:${httpPort}  (lynx http://localhost:${httpPort}/)`,
       )
       if (httpLocalTrust) console.log('  loopback requests act as you, using your stored pairing')
-      if (httpBehindProxy) {
+      if (httpBehindProxy && httpIdentity) {
         console.log(`  HTTP identity is ON behind the explicit TLS proxy at ${publicHttpUrl}`)
+      } else if (httpBehindProxy) {
+        console.log(
+          `  HTTP identity is OFF behind the TLS proxy at ${publicHttpUrl}; plain HTTP is read-only.`,
+        )
       } else if (!bindIsLoopback) {
         console.log('  HTTP identity is OFF on a public bind; plain HTTP is read-only.')
       }

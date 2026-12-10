@@ -142,8 +142,11 @@ host. The proxy must preserve `Host`, set `X-Forwarded-Proto: https`, and
 replace `X-Forwarded-For` with the single client address. The last rule lets
 the bridge rate-limit visitors separately without accepting a spoofed or
 ambiguous chain. `--http-behind-proxy` refuses to start without an HTTPS
-`--http-url` and `--no-local-trust`. Omit that option and add `--no-identity`
-for a direct, read-only plaintext HTTP deployment.
+`--http-url` and `--no-local-trust`. Add `--no-identity` to it for a proxied
+bridge without sign-in: pages stay read-only and each visitor keeps a
+separate rate limit. Omit `--http-behind-proxy` and add `--no-identity` for a
+direct, read-only plaintext HTTP deployment, where every request counts
+against the address it arrives from.
 
 ## After deploying a new version
 
