@@ -5,8 +5,8 @@ to `127.0.0.1`. Exposing a bridge is an explicit operator decision.
 
 ## Public reference bridge
 
-The reference deployment runs release `v0.16.8` at commit
-`8bca059cae40815b4c7b6d154f831c6d60425042`, which is the `v0.16.8` tag exactly,
+The reference deployment runs release `v0.16.10` at commit
+`0219a05a6802457bd8a493518bf68a83f5deecb7`, which is the `v0.16.10` tag exactly,
 so the image and the project page served from that checkout are the same
 release with nothing on top:
 
@@ -19,11 +19,15 @@ filesystem, a persistent state mount, automatic restart and explicit CPU,
 memory and process limits. The deployment exposes Gopher on TCP 70 and Gemini
 on TCP 1965; web traffic shares the host's existing Caddy listener on 443.
 Port 8070 is bound to `127.0.0.1`, and the same-host Caddy proxy is its only
-caller. The bridge runs with `--http-behind-proxy`,
-`--no-local-trust` and the HTTPS URL above, so NIP-07 and NIP-46 identity are
-available without granting proxy traffic local-operator authority.
+caller. The bridge runs with `--http-behind-proxy`, `--no-local-trust`,
+`--no-identity` and the HTTPS URL above. Its pages are read-only: nobody
+signs in through it, over HTTP or Gemini, and proxy traffic has no
+local-operator authority. Each visitor is rate-limited by the single client
+address Caddy supplies.
 
-The bridge serves the project's own hole as its front page, and pins it:
+To serve the project's own hole as its front page and pin it, the bridge
+takes the options below. The reference bridge does not pass them at present,
+so its front page is the generic welcome.
 
 ```sh
 --home npub18y4d9g6gjc8n6vkqdq0wphh5zzt6zna9tleyvhwzw063pvr5p4fsv05p0s \
