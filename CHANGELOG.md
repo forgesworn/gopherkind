@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.10 (2026-12-10)
 
 - `serve --http-behind-proxy` now runs with `--no-identity`. A public bridge
   behind a TLS proxy could keep sign-in off only by dropping the proxy
