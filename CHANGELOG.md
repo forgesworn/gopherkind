@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- `serve --http-behind-proxy` now runs with `--no-identity`. A public bridge
+  behind a TLS proxy could keep sign-in off only by dropping the proxy
+  option, and then every request arrived from the proxy's address, so all
+  visitors shared one rate limit (60 requests, refilling at two a second) and
+  a busy bridge answered most of them with 429. Proxy mode with sign-in off
+  serves read-only pages and limits each visitor by the single client address
+  the proxy supplies, as proxy mode with sign-in already did.
+
 ## 0.16.9 (2026-12-10)
 
 Dependency updates only; the behaviour is as in 0.16.8.

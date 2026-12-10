@@ -417,7 +417,9 @@ the listener sits behind TLS. A non-loopback bind
 requires `--http-behind-proxy`, an HTTPS `--http-url`, and
 `--no-local-trust`; the HTTP port must not be exposed directly. Identity is
 disabled automatically on an ordinary public bind, so direct plaintext
-deployment is read-only. Turn the frontend off entirely with `--no-http`.
+deployment is read-only. A proxied bridge without sign-in adds `--no-identity`
+to the proxy options, which keeps each visitor's rate limit separate. Turn the
+frontend off entirely with `--no-http`.
 
 Operator trust is decided by connection origin (loopback), so behind a
 reverse proxy every request would look local. Pass `--no-local-trust` for any
