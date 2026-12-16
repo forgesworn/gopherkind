@@ -12,6 +12,8 @@ import { resolvePublicHost } from './netguard.ts'
 import type { MenuItem } from './resolve.ts'
 import { HoleStore } from './fetch.ts'
 import { RateLimiter } from './ratelimit.ts'
+import { ProxyBudget, type ProxyRefusal } from './proxybudget.ts'
+import type { GopherTarget } from './target.ts'
 import type { PairingStore, Pairing } from './identity.ts'
 import { Nip46Client } from './nip46client.ts'
 import { storedSigner, CLI_PAIRING_KEY, type CliSigner } from './signing.ts'
@@ -63,6 +65,8 @@ export interface HttpOptions {
   home?: string
   store?: HoleStore
   limiter?: RateLimiter
+  // Limits on the gopherspace proxy, per remote host and overall.
+  proxyBudget?: ProxyBudget
   // Injectable for tests and embedders. The CLI itself supplies only the
   // persisted NIP-46 signer, never local key material.
   operatorSigner?: CliSigner
@@ -79,6 +83,12 @@ export interface HttpOptions {
   resolveTarget?: (input: string) => Promise<ClientTarget>
   documentPublisher?: (document: PlannedDoc, signer: CliSigner) => Promise<PublishedDocumentReport>
   signedDocumentPublisher?: (document: PlannedDoc, event: Event) => Promise<PublishedDocumentReport>
+  // Fetches one proxied gopher page. Production uses browseGopher.
+  proxyFetch?: (
+    target: GopherTarget,
+    query: string | undefined,
+    connectHost: string,
+  ) => Promise<Content>
 }
 
 interface SessionBase {
@@ -403,6 +413,7 @@ function readBody(req: http.IncomingMessage): Promise<Record<string, string>> {
 export function createHttpServer(opts: HttpOptions): http.Server {
   const store = opts.store ?? new HoleStore(opts.relays)
   const limiter = opts.limiter ?? new RateLimiter(60, 2)
+  const proxyBudget = opts.proxyBudget ?? new ProxyBudget()
   // One server-lifetime token authorises the loopback operator's forms. It
   // is embedded in the operator's own pages (which a cross-site attacker
   // cannot read) and required on every state-changing POST.
@@ -422,7 +433,7 @@ export function createHttpServer(opts: HttpOptions): http.Server {
       res.end('slow down\n')
       return
     }
-    handle(req, opts, store, operatorCsrf)
+    handle(req, opts, store, operatorCsrf, proxyBudget)
       .catch((err: unknown) => ({
         status: 500,
         headers: {},
@@ -504,11 +515,88 @@ function nip07ConnectPage(req: http.IncomingMessage, opts: HttpOptions): Reply {
   }
 }
 
+// Proxied pages are somebody else's, and robots.txt already keeps crawlers out
+// of /gopher/. This header covers a crawler that arrives by a link instead,
+// on every proxy reply, refusals included.
+const NO_INDEX = { 'x-robots-tag': 'noindex, nofollow' }
+
+async function proxyPage(
+  target: GopherTarget,
+  q: string | null,
+  opts: HttpOptions,
+  signedIn: boolean,
+): Promise<Reply> {
+  // The proxy is internet-exposed and the remote visitor names the host,
+  // so guard against SSRF into internal ranges before connecting, and
+  // connect to the validated IP to close the DNS-rebinding window.
+  let connectHost: string
+  try {
+    connectHost = await resolvePublicHost(target.host)
+  } catch {
+    return html(
+      502,
+      page(
+        'Blocked',
+        '<h1>Blocked</h1><p>That address is not reachable through this proxy.</p>',
+        signedIn,
+      ),
+      NO_INDEX,
+    )
+  }
+  const content = await (opts.proxyFetch ?? browseGopher)(
+    target,
+    q === null ? undefined : q,
+    connectHost,
+  )
+  const rendered = renderContentHtml(content)
+  // This page is somebody else's, fetched on the reader's behalf because
+  // browsers stopped speaking gopher. Say so, and offer the original address:
+  // a reader with a gopher client should be able to leave the proxy
+  // deliberately rather than having to reconstruct the URL from the heading.
+  const origin = gopherUrl(target)
+  const note =
+    content.kind === 'error'
+      ? ''
+      : `<p>Proxied from gopherspace. Read it directly at <code>${esc(origin)}</code> ` +
+        'with a gopher client, or in lynx, which still speaks gopher itself.</p>\n<hr>\n'
+  return html(
+    content.kind === 'error' ? 502 : 200,
+    page(rendered.title, note + rendered.body, signedIn),
+    NO_INDEX,
+  )
+}
+
+function proxyRefusal(
+  reason: ProxyRefusal,
+  retryAfterSec: number,
+  target: GopherTarget,
+  signedIn: boolean,
+): Reply {
+  const host = esc(target.host)
+  const why =
+    reason === 'busy'
+      ? 'This bridge is fetching as many gopher pages as it can at once.'
+      : reason === 'host-busy'
+        ? `This bridge is already fetching as many pages from ${host} as it will at once.`
+        : `This bridge has fetched as many pages from ${host} as it will for now, to spare that server.`
+  return html(
+    reason === 'host-rate' ? 429 : 503,
+    page(
+      'Busy',
+      `<h1>Busy</h1><p>${why} Try again shortly, or read it directly at ` +
+        `<code>${esc(gopherUrl(target))}</code> with a gopher client.</p>`,
+      signedIn,
+    ),
+    { ...NO_INDEX, 'retry-after': String(retryAfterSec) },
+  )
+}
+
 async function handle(
   req: http.IncomingMessage,
   opts: HttpOptions,
   store: HoleStore,
   operatorCsrf: string,
+  proxyBudget: ProxyBudget,
 ): Promise<Reply> {
   let path: string
   try {
@@ -587,6 +675,7 @@ async function handle(
           '<h1>Bad gopher address</h1><p>Use /gopher/host/1/selector</p>',
           signedIn,
         ),
+        NO_INDEX,
       )
     }
     const q = url.searchParams.get('q')
@@ -594,42 +683,17 @@ async function handle(
       const form =
         `<h1>Search ${esc(target.host)}</h1><form method="get">` +
         '<p><input type="text" name="q" size="40"> <input type="submit" value="Search"></p></form>'
-      return html(200, page('Search gopherspace', form, signedIn))
+      return html(200, page('Search gopherspace', form, signedIn), NO_INDEX)
     }
-    // The proxy is internet-exposed and the remote visitor names the host,
-    // so guard against SSRF into internal ranges before connecting, and
-    // connect to the validated IP to close the DNS-rebinding window.
-    let connectHost: string
+    // Refuse before any DNS lookup or connection, so a refusal stays cheap.
+    const grant = proxyBudget.acquire(target.host)
+    if (!grant.ok) return proxyRefusal(grant.reason, grant.retryAfterSec, target, signedIn)
     try {
-      connectHost = await resolvePublicHost(target.host)
-    } catch {
-      return html(
-        502,
-        page(
-          'Blocked',
-          '<h1>Blocked</h1><p>That address is not reachable through this proxy.</p>',
-          signedIn,
-        ),
-      )
+      return await proxyPage(target, q, opts, signedIn)
+    } finally {
+      grant.release()
     }
-    const content = await browseGopher(target, q === null ? undefined : q, connectHost)
-    const rendered = renderContentHtml(content)
-    // This page is somebody else's, fetched on the reader's behalf because
-    // browsers stopped speaking gopher. Say so, and offer the original address:
-    // a reader with a gopher client should be able to leave the proxy
-    // deliberately rather than having to reconstruct the URL from the heading.
-    const origin = gopherUrl(target)
-    const note =
-      content.kind === 'error'
-        ? ''
-        : `<p>Proxied from gopherspace. Read it directly at <code>${esc(origin)}</code> ` +
-          'with a gopher client, or in lynx, which still speaks gopher itself.</p>\n<hr>\n'
-    return html(
-      content.kind === 'error' ? 502 : 200,
-      page(rendered.title, note + rendered.body, signedIn),
-    )
   }
-
   if (path.startsWith(SEARCH_PREFIX)) {
     const npub = path.slice(SEARCH_PREFIX.length)
     if (npub === '' || npub.includes('/')) {

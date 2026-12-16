@@ -112,6 +112,13 @@ visitors share one rate limit. Pass `--http-behind-proxy` with an HTTPS
 `X-Forwarded-For` with the single client address. Add `--no-identity` as well
 if the bridge should not offer sign-in.
 
+**A proxied gopher page says `Busy` (`503` or `429`).** The proxy limits its
+fetches per remote host and in total, whoever is asking: 20 requests to a host
+and then one every two seconds, at most 4 at once to one host and 24 in all.
+A reader sees this when a crawler, or a crowd, is walking the same host through
+the bridge. The page names the `gopher://` address to read directly, and the
+`Retry-After` header says when to try again.
+
 **`--hostname is required when --host is a wildcard address`.** Gopher menus
 carry an absolute host and port. Binding to `0.0.0.0` gives the bridge no way
 to guess which name clients use.

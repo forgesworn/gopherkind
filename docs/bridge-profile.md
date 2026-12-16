@@ -199,3 +199,10 @@ client, and destructive actions SHOULD require explicit confirmation.
 The bridge MUST NOT accept credentials over gopher. A proxy for arbitrary
 `gopher://` links SHOULD reject loopback, private and link-local destinations
 and MUST NOT pass CR or LF from a client into an upstream request line.
+
+An internet-facing proxy SHOULD limit its fetches per remote host and in
+total, independently of any per-visitor limit, since a crawler spread across
+many addresses never reaches a per-visitor limit. It SHOULD refuse beyond
+those limits before resolving or connecting, with a `Retry-After` and the
+page's `gopher://` address, and its replies SHOULD carry
+`X-Robots-Tag: noindex, nofollow`.

@@ -6,6 +6,7 @@ import {
   proxyPath,
   parseGopherMenu,
   browseGopher,
+  fetchGopher,
   gopherUrl,
 } from '../src/gopherclient.ts'
 
@@ -156,4 +157,37 @@ test('gopherUrl rebuilds the address a target names in gopherspace', () => {
     gopherUrl({ host: 'example.org', port: 70, type: '1', selector: 'world' }),
     'gopher://example.org/1/world',
   )
+})
+
+// The timeout turns a missing deadline into a failure rather than a hang.
+test('a server that drips bytes cannot hold a fetch past its deadline', {
+  timeout: 5_000,
+}, async (t) => {
+  const sockets = new Set<net.Socket>()
+  const server = net.createServer((socket) => {
+    sockets.add(socket)
+    // one byte every 20 ms keeps the idle timer from ever firing
+    const drip = setInterval(() => socket.write('i'), 20)
+    socket.on('close', () => clearInterval(drip))
+    socket.on('error', () => clearInterval(drip))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+  t.after(() => {
+    for (const s of sockets) s.destroy()
+    server.close()
+  })
+  const port = (server.address() as net.AddressInfo).port
+  const started = Date.now()
+  await assert.rejects(
+    fetchGopher(
+      { host: '127.0.0.1', port, type: '1', selector: '' },
+      undefined,
+      undefined,
+      1_000,
+      512 * 1024,
+      200,
+    ),
+    /took too long/,
+  )
+  assert.ok(Date.now() - started < 1_000, 'the deadline, not the idle timer, ended it')
 })
