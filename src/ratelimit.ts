@@ -1,3 +1,4 @@
+import type { Socket } from 'node:net'
 interface Bucket {
   tokens: number
   at: number
@@ -61,4 +62,20 @@ export class RateLimiter {
     }
     return ok
   }
+}
+
+export const REFUSED_GRACE_MS = 5_000
+
+// Answer a refused connection and let it go. The request is read and thrown
+// away, so the peer's close is seen and the socket destroyed; a short
+// deadline destroys it anyway if the peer never closes. Without the read,
+// the socket never learns the peer has gone and its descriptor stays open
+// for the life of the process; without the error handler, a peer that resets
+// the connection crashes it.
+export function refuseConnection(socket: Socket, reply: string, graceMs = REFUSED_GRACE_MS): void {
+  const deadline = setTimeout(() => socket.destroy(), graceMs)
+  socket.on('close', () => clearTimeout(deadline))
+  socket.on('error', () => socket.destroy())
+  socket.resume()
+  socket.end(reply)
 }
