@@ -5,8 +5,8 @@ to `127.0.0.1`. Exposing a bridge is an explicit operator decision.
 
 ## Public reference bridge
 
-The reference deployment runs release `v0.16.13` at commit
-`19a7ea533589eeb5a857e8c5489b0455c49fe70b`, which is the `v0.16.13` tag exactly,
+The reference deployment runs release `v0.16.14` at commit
+`5986ff92da98513504427df1578ec01ccfefac46`, which is the `v0.16.14` tag exactly,
 so the image and the project page served from that checkout are the same
 release with nothing on top:
 
