@@ -32,8 +32,7 @@ export const DEFAULT_PROXY_LIMITS: ProxyLimits = {
 export type ProxyRefusal = 'busy' | 'host-busy' | 'host-rate'
 
 export type ProxyGrant =
-  | { ok: true; release: () => void }
-  | { ok: false; reason: ProxyRefusal; retryAfterSec: number }
+  { ok: true; release: () => void } | { ok: false; reason: ProxyRefusal; retryAfterSec: number }
 
 interface Bucket {
   tokens: number
