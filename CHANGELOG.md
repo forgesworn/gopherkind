@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.15 (2026-12-16)
 
 - The bridge now closes its connection to a relay outside its own set once
   nothing has used it for 15 seconds. Reading an author goes through the
