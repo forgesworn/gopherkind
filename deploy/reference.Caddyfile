@@ -33,6 +33,16 @@ gopherkind.com {
 		respond "Gone: this hole's game pages are not served over HTTPS." 410
 	}
 
+	# 16 Dec 2026: crawlers also walked bitreich.org's PHAROS, a Gopher proxy
+	# to the Internet Archive, through the bridge (about 2 a second). The
+	# archive.org catalogue is an endless crawl, and each request loads
+	# bitreich's server and the Internet Archive on a crawler's behalf.
+	# Refused before the bridge; Gopher clients still reach PHAROS directly.
+	@pharos path_regexp pharos (?i)^/gopher/bitreich\.org\.?(:70)?(/[0-9a-z+])?/ia(/|$)
+	handle @pharos {
+		respond "Gone: bitreich.org's Internet Archive proxy is not served over HTTPS here. Use a Gopher client." 410
+	}
+
 	handle {
 		reverse_proxy 127.0.0.1:8070 {
 			header_up Host {host}
