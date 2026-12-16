@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.16 (2026-12-16)
 
 - Each client now gets a share of the cap on hole pages: at most 4 pages that
   read relays at once per address, across gopher, Gemini and HTTP together,
