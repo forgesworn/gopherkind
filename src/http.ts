@@ -13,6 +13,7 @@ import type { MenuItem } from './resolve.ts'
 import { HoleStore } from './fetch.ts'
 import { RateLimiter } from './ratelimit.ts'
 import { ProxyBudget, type ProxyRefusal } from './proxybudget.ts'
+import { BUSY, InFlightLimit, limited } from './inflight.ts'
 import type { GopherTarget } from './target.ts'
 import type { PairingStore, Pairing } from './identity.ts'
 import { Nip46Client } from './nip46client.ts'
@@ -67,6 +68,8 @@ export interface HttpOptions {
   limiter?: RateLimiter
   // Limits on the gopherspace proxy, per remote host and overall.
   proxyBudget?: ProxyBudget
+  // Relay-backed pages in flight at once, shared with the other frontends.
+  holeLimit?: InFlightLimit
   // Injectable for tests and embedders. The CLI itself supplies only the
   // persisted NIP-46 signer, never local key material.
   operatorSigner?: CliSigner
@@ -414,6 +417,7 @@ export function createHttpServer(opts: HttpOptions): http.Server {
   const store = opts.store ?? new HoleStore(opts.relays)
   const limiter = opts.limiter ?? new RateLimiter(60, 2)
   const proxyBudget = opts.proxyBudget ?? new ProxyBudget()
+  const served: HttpOptions = { ...opts, holeLimit: opts.holeLimit ?? new InFlightLimit() }
   // One server-lifetime token authorises the loopback operator's forms. It
   // is embedded in the operator's own pages (which a cross-site attacker
   // cannot read) and required on every state-changing POST.
@@ -433,7 +437,7 @@ export function createHttpServer(opts: HttpOptions): http.Server {
       res.end('slow down\n')
       return
     }
-    handle(req, opts, store, operatorCsrf, proxyBudget)
+    handle(req, served, store, operatorCsrf, proxyBudget)
       .catch((err: unknown) => ({
         status: 500,
         headers: {},
@@ -591,6 +595,19 @@ function proxyRefusal(
   )
 }
 
+function holeBusy(signedIn: boolean): Reply {
+  return html(
+    503,
+    page(
+      'Busy',
+      '<h1>Busy</h1><p>This bridge is reading as many holes from Nostr relays as it can ' +
+        'at once. Try again shortly.</p>',
+      signedIn,
+    ),
+    { 'retry-after': '10' },
+  )
+}
+
 async function handle(
   req: http.IncomingMessage,
   opts: HttpOptions,
@@ -643,7 +660,12 @@ async function handle(
     const input = (url.searchParams.get('npub') ?? '').trim()
     if (input === '') return redirect('/')
     try {
-      const target = await (opts.resolveTarget ?? resolveClientTarget)(input)
+      // A NIP-05 name sends the bridge to a domain the visitor chose, so it
+      // shares the hole pages' limit and deadline.
+      const target = await limited(opts.holeLimit, () =>
+        (opts.resolveTarget ?? resolveClientTarget)(input),
+      )
+      if (target === BUSY) return holeBusy(signedIn)
       return redirect(targetLocation(target))
     } catch (err) {
       return html(
@@ -714,17 +736,20 @@ async function handle(
       `<p><input type="text" name="q" value="${esc(q)}" size="40"></p>` +
       '<p><input type="submit" value="Search"></p></form>'
     if (q === '') return html(200, page('Search', form, signedIn))
-    const content = await resolveRoute(
-      {
-        kind: 'search',
-        pubkey: searchOwner.pubkey,
-        npub: searchOwner.npub,
-        path: '/',
-        query: q,
-      },
-      store,
-      { virtual: opts.virtual },
+    const content = await limited(opts.holeLimit, () =>
+      resolveRoute(
+        {
+          kind: 'search',
+          pubkey: searchOwner.pubkey,
+          npub: searchOwner.npub,
+          path: '/',
+          query: q,
+        },
+        store,
+        { virtual: opts.virtual },
+      ),
     )
+    if (content === BUSY) return holeBusy(signedIn)
     const rendered = renderContentHtml(content)
     return html(200, page(rendered.title, `${form}\n<hr>\n${rendered.body}`, signedIn))
   }
@@ -735,7 +760,10 @@ async function handle(
   const firstSegment = path.slice(1).split('/')[0] ?? ''
   if (firstSegment.includes('@')) {
     try {
-      const target = await (opts.resolveTarget ?? resolveClientTarget)(path.slice(1))
+      const target = await limited(opts.holeLimit, () =>
+        (opts.resolveTarget ?? resolveClientTarget)(path.slice(1)),
+      )
+      if (target === BUSY) return holeBusy(signedIn)
       if (target.kind !== 'hole') throw new Error('not a Nostr identity')
       return redirect(targetLocation(target))
     } catch (err) {
@@ -758,7 +786,10 @@ async function handle(
   }
   if (route.kind !== 'doc') return redirect('/')
 
-  const content = await resolveRoute(route, store, { virtual: opts.virtual })
+  const content = await limited(opts.holeLimit, () =>
+    resolveRoute(route, store, { virtual: opts.virtual }),
+  )
+  if (content === BUSY) return holeBusy(signedIn)
   if (content.kind === 'text' && content.mediaType !== undefined) {
     return html(200, content.body, { 'content-type': content.mediaType })
   }

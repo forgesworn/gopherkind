@@ -8,6 +8,7 @@ import { renderGemtextMenu } from './gemtext.ts'
 import type { MenuItem } from './resolve.ts'
 import { HoleStore } from './fetch.ts'
 import { RateLimiter } from './ratelimit.ts'
+import { BUSY, InFlightLimit, limited } from './inflight.ts'
 import { parseProfile, displayName } from './virtual.ts'
 import { NOTE_KIND, firstLine, isoDate } from './protocol.ts'
 import { findSecret } from './secretguard.ts'
@@ -59,7 +60,13 @@ export interface GeminiContext {
   // An npub whose hole root replaces the generic welcome page.
   home?: string
   identity?: IdentityService
+  // Relay-backed pages in flight at once, shared with the other frontends.
+  // createGeminiServer supplies one when absent; respondGemini alone has none.
+  holeLimit?: InFlightLimit
 }
+
+// Gemini's own status for this: 44 SLOW DOWN, with the seconds to wait.
+export const HOLE_BUSY_GEMINI = '44 10\r\n'
 
 export interface GeminiOptions extends GeminiContext {
   certFile: string
@@ -102,6 +109,7 @@ function requestPath(rawUrl: string): string {
 export function createGeminiServer(opts: GeminiOptions): tls.Server {
   const store = opts.store ?? new HoleStore(opts.relays)
   const limiter = opts.limiter ?? new RateLimiter()
+  const served: GeminiOptions = { ...opts, holeLimit: opts.holeLimit ?? new InFlightLimit() }
   return tls.createServer(
     {
       cert: readFileSync(opts.certFile),
@@ -138,7 +146,7 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
         if (nl === -1) return
         handled = true
         const line = buf.slice(0, nl).replace(/\r$/, '')
-        respondGemini(line, opts, store, cert)
+        respondGemini(line, served, store, cert)
           .catch(() => '40 internal error\r\n')
           .then((out) => socket.end(out))
       })
@@ -180,11 +188,14 @@ export async function respondGemini(
     }
     if (route.kind !== 'doc') return '51 bad search address\r\n'
     if (query === '') return '10 Search this hole\r\n'
-    const content = await resolveRoute(
-      { kind: 'search', pubkey: route.pubkey, npub: route.npub, path: '/', query },
-      store,
-      { virtual: ctx.virtual },
+    const content = await limited(ctx.holeLimit, () =>
+      resolveRoute(
+        { kind: 'search', pubkey: route.pubkey, npub: route.npub, path: '/', query },
+        store,
+        { virtual: ctx.virtual },
+      ),
     )
+    if (content === BUSY) return HOLE_BUSY_GEMINI
     return toGemini(content)
   }
 
@@ -200,7 +211,10 @@ export async function respondGemini(
   if (route.kind === 'welcome') return welcomePage(ctx, store)
   if (route.kind === 'search') return '59 bad request\r\n'
 
-  const content = await resolveRoute(route, store, { virtual: ctx.virtual })
+  const content = await limited(ctx.holeLimit, () =>
+    resolveRoute(route, store, { virtual: ctx.virtual }),
+  )
+  if (content === BUSY) return HOLE_BUSY_GEMINI
   return toGemini(content)
 }
 

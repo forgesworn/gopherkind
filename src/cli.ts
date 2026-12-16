@@ -9,6 +9,7 @@ import { createGopherServer } from './server.ts'
 import { createGeminiServer } from './gemini.ts'
 import { HoleStore } from './fetch.ts'
 import { RateLimiter } from './ratelimit.ts'
+import { InFlightLimit } from './inflight.ts'
 import { ensureSelfSignedCert } from './certs.ts'
 import { PairingStore } from './identity.ts'
 import { Nip46Client } from './nip46client.ts'
@@ -195,6 +196,8 @@ if (command === 'serve') {
   const advertisedPort = Number(values['public-port'] ?? values.port)
   const store = new HoleStore(relays)
   const limiter = new RateLimiter()
+  // One cap on relay-backed pages in flight, shared by gopher, Gemini and HTTP.
+  const holeLimit = new InFlightLimit()
   const servers: NetServer[] = []
 
   const serveStateDir = values['state-dir'] ?? path.join(os.homedir(), '.gopherkind')
@@ -274,6 +277,7 @@ if (command === 'serve') {
     signerFactory,
     store,
     limiter,
+    holeLimit,
   })
   servers.push(gopher)
   gopher.listen(port, values.host, () => {
@@ -310,6 +314,7 @@ if (command === 'serve') {
         keyFile: certs.key,
         store,
         limiter,
+        holeLimit,
       })
       servers.push(gemini)
       gemini.listen(geminiPort, values.host, () => {
@@ -335,6 +340,7 @@ if (command === 'serve') {
       localTrust: httpLocalTrust,
       store,
       limiter: new RateLimiter(60, 2),
+      holeLimit,
       publicUrl: publicHttpUrl,
       trustedProxy: httpBehindProxy,
     })

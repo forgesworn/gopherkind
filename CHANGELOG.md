@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Hole pages now share one cap across gopher, Gemini and HTTP: at most 16
+  pages that read Nostr relays are built at once. Every npub is a hole and
+  every hole links to more npubs, so a crawler can walk a bridge's hole pages
+  without end, and each page not already cached reads several relays. Past
+  the cap the bridge answers at once without reading a relay: HTTP `503` with
+  `Retry-After`, Gemini `44` (slow down), gopher a type 3 error starting
+  `busy:`. Cached pages give their place back at once, and the welcome, about
+  and `robots.txt` pages are not limited. A page still unfinished after 30
+  seconds is answered busy and gives its place back, so reads that never
+  settle cannot fill the cap for good. NIP-05 lookups on the HTTP frontend
+  (`/go` and `/name@domain`) share the same cap.
+- The cap has no key. While a crawl fills it, readers on every frontend are
+  refused too, authored and cached pages included, until it eases.
+
 ## 0.16.11 (2026-12-16)
 
 - The HTTP bridge's gopherspace proxy now limits its fetches per remote host
