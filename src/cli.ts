@@ -36,19 +36,15 @@ import { BookmarkStore } from './bookmarks.ts'
 import { aboutContent } from './about.ts'
 import { renderForTerminal } from './cliview.ts'
 
-// relay.trotters.cc is the project's own relay. It is in the defaults as the
-// reliability anchor: a general-purpose relay may refuse an unfamiliar kind or
-// drop it on retention, and the popular set changed without notice before
-// (relay.damus.io rejected every kind 31436 document when this list was
-// written; it accepted one in testing on 2026-08-07). A hole published only
-// to relays you do not run is readable exactly as long as they feel like
-// keeping it. `--relay` replaces this list entirely.
-const DEFAULT_RELAYS = [
-  'wss://relay.damus.io',
-  'wss://nos.lol',
-  'wss://relay.primal.net',
-  'wss://relay.trotters.cc',
-]
+// Widely used public relays. A general-purpose relay may refuse an unfamiliar
+// kind or drop it on retention, and the popular set has changed without notice
+// before (relay.damus.io rejected every kind 31436 document when this list was
+// first written; it accepted one in testing on 2026-08-07), so publish to a
+// relay you run or trust as well. The project's own relay was a default until
+// it stopped serving anonymous reads: a bridge holds no key to sign in with,
+// so every read waited about five seconds for its refusal. `--relay` replaces
+// this list entirely.
+const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net']
 
 const USAGE = `usage:
   read and browse (no identity needed):

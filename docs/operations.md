@@ -45,12 +45,13 @@ fetched. Every npub is a hole, so a well-formed one always resolves to
 something: with the authored root missing, the front page becomes that npub's
 virtual hole, which on a relay outage means an almost empty page rather than an
 obvious error. The generic welcome only returns if `--home` is not an npub at
-all. That is the real reason the project relay belongs in the bridge's own
-`--relay` set: it is the front page's only source, and nothing else covers for
-it. The popular relays are not a safety net here: relay.damus.io rejected
-kind 31436 outright when the bridge was first deployed (it accepted a probe
-document on 2026-08-07), and any of them can change kind policy or retention
-without notice.
+all. So the hole served as `--home` must be on relays the bridge can read
+without signing in, since a bridge holds no key. The project's own relay no
+longer serves anonymous reads, which is why it left the default relays, and it
+cannot be the front page's source. The popular relays are not a safety net
+either: relay.damus.io rejected kind 31436 outright when the bridge was first
+deployed (it accepted a probe document on 2026-08-07), and any of them can
+change kind policy or retention without notice.
 
 Its NIP-05 name is served statically by the proxy rather than by the bridge.
 A bridge is a window onto relays, and who owns a name at a hostname is the

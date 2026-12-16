@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The project's own relay is no longer a default relay. It has refused
+  anonymous reads since October, and a bridge holds no key to sign in with,
+  so every read through the default relays waited about five seconds for its
+  refusal. On the reference bridge an uncached hole page took 5 to 10 s with
+  it and 0.4 to 1.1 s without. The defaults are now Damus, nos.lol and Primal;
+  `--relay` still sets any list, and a hole should also be published to a
+  relay its author runs or trusts that serves anonymous reads.
+
 ## 0.16.18 (2026-12-16)
 
 - A Gemini client that disconnects during the TLS handshake is closed at once
