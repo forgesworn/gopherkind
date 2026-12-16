@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.14 (2026-12-16)
 
 - Connections the gopher and Gemini servers refuse for sending too fast are now
   closed properly. The refusal was written but the socket was never read, so
