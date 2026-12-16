@@ -11,9 +11,17 @@ import { parseProxyPath, proxyPath, browseGopher, gopherUrl } from './gopherclie
 import { resolvePublicHost } from './netguard.ts'
 import type { MenuItem } from './resolve.ts'
 import { HoleStore } from './fetch.ts'
-import { RateLimiter } from './ratelimit.ts'
+import { RateLimiter, limitKey } from './ratelimit.ts'
 import { ProxyBudget, type ProxyRefusal } from './proxybudget.ts'
-import { BUSY, InFlightLimit, limited } from './inflight.ts'
+import {
+  CLIENT_BUSY,
+  InFlightLimit,
+  gateFor,
+  isRefusal,
+  limited,
+  type HoleGate,
+  type Refusal,
+} from './inflight.ts'
 import type { GopherTarget } from './target.ts'
 import type { PairingStore, Pairing } from './identity.ts'
 import { Nip46Client } from './nip46client.ts'
@@ -69,7 +77,7 @@ export interface HttpOptions {
   // Limits on the gopherspace proxy, per remote host and overall.
   proxyBudget?: ProxyBudget
   // Relay-backed pages in flight at once, shared with the other frontends.
-  holeLimit?: InFlightLimit
+  holeLimit?: InFlightLimit | HoleGate
   // Injectable for tests and embedders. The CLI itself supplies only the
   // persisted NIP-46 signer, never local key material.
   operatorSigner?: CliSigner
@@ -437,7 +445,14 @@ export function createHttpServer(opts: HttpOptions): http.Server {
       res.end('slow down\n')
       return
     }
-    handle(req, served, store, operatorCsrf, proxyBudget)
+    const client = limitKey(rateLimitAddress(req, opts.trustedProxy === true))
+    handle(
+      req,
+      { ...served, holeLimit: gateFor(served.holeLimit, client) },
+      store,
+      operatorCsrf,
+      proxyBudget,
+    )
       .catch((err: unknown) => ({
         status: 500,
         headers: {},
@@ -595,7 +610,19 @@ function proxyRefusal(
   )
 }
 
-function holeBusy(signedIn: boolean): Reply {
+function holeRefusal(refusal: Refusal, signedIn: boolean): Reply {
+  if (refusal === CLIENT_BUSY) {
+    return html(
+      429,
+      page(
+        'Slow down',
+        '<h1>Slow down</h1><p>You already have several pages loading from this bridge. ' +
+          'Try again in a few seconds.</p>',
+        signedIn,
+      ),
+      { 'retry-after': '10' },
+    )
+  }
   return html(
     503,
     page(
@@ -665,7 +692,7 @@ async function handle(
       const target = await limited(opts.holeLimit, () =>
         (opts.resolveTarget ?? resolvePublicTarget)(input),
       )
-      if (target === BUSY) return holeBusy(signedIn)
+      if (isRefusal(target)) return holeRefusal(target, signedIn)
       return redirect(targetLocation(target))
     } catch (err) {
       return html(
@@ -749,7 +776,7 @@ async function handle(
         { virtual: opts.virtual },
       ),
     )
-    if (content === BUSY) return holeBusy(signedIn)
+    if (isRefusal(content)) return holeRefusal(content, signedIn)
     const rendered = renderContentHtml(content)
     return html(200, page(rendered.title, `${form}\n<hr>\n${rendered.body}`, signedIn))
   }
@@ -763,7 +790,7 @@ async function handle(
       const target = await limited(opts.holeLimit, () =>
         (opts.resolveTarget ?? resolvePublicTarget)(path.slice(1)),
       )
-      if (target === BUSY) return holeBusy(signedIn)
+      if (isRefusal(target)) return holeRefusal(target, signedIn)
       if (target.kind !== 'hole') throw new Error('not a Nostr identity')
       return redirect(targetLocation(target))
     } catch (err) {
@@ -789,7 +816,7 @@ async function handle(
   const content = await limited(opts.holeLimit, () =>
     resolveRoute(route, store, { virtual: opts.virtual }),
   )
-  if (content === BUSY) return holeBusy(signedIn)
+  if (isRefusal(content)) return holeRefusal(content, signedIn)
   if (content.kind === 'text' && content.mediaType !== undefined) {
     return html(200, content.body, { 'content-type': content.mediaType })
   }

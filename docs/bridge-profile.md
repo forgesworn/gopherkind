@@ -171,7 +171,10 @@ Every npub is a hole, so hole pages are an endless URL space as well, and a
 robots policy binds only the crawlers that read it. A bridge SHOULD bound the
 relay-backed pages it builds at once, across all its frontends together, and
 SHOULD answer beyond that bound at once without reading a relay: HTTP `503`
-with `Retry-After`, Gemini `44`, gopher a type 3 error.
+with `Retry-After`, Gemini `44`, gopher a type 3 error. So that one client
+cannot take the whole bound, a bridge SHOULD also bound each client's share of
+it, and SHOULD tell a client over its share to slow down: HTTP `429`, Gemini
+`44`, gopher a type 3 error.
 
 ## Identity features
 
