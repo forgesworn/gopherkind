@@ -88,8 +88,8 @@ process limits.
 
 Two parts of that fragment answer a flood before it reaches the bridge.
 `unhealthy_request_count` caps the requests Caddy has in flight to the bridge
-and answers the rest with an immediate `503`, so a flood cannot queue behind
-the bridge or starve the host's other sites. A path rule answers `410` for one
+and answers the rest with an immediate `503`, so a flood is refused at the
+proxy instead of queueing behind the bridge. A path rule answers `410` for one
 hole whose game gives every move a new URL, which a crawler swarm walked at
 about 700 requests a second on 16 December 2026. The bridge's own proxy limits
 (see [troubleshooting](troubleshooting.md)) now refuse such a crawl as well;

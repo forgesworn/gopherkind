@@ -11,6 +11,9 @@
   seconds, with at most 4 fetches to it and 24 in all at once. Past those
   limits the bridge answers at once with `429` or `503`, a `Retry-After` and
   the page's `gopher://` address, before any DNS lookup or connection.
+- A gopher fetch now ends after 20 seconds in all, not only after 10 seconds
+  of silence, so a server that drips bytes cannot hold a place in the
+  proxy's limits.
 - Every reply from the proxy now carries `X-Robots-Tag: noindex, nofollow`,
   for crawlers that arrive by a link rather than through `robots.txt`.
 
