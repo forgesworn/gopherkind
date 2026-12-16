@@ -73,7 +73,14 @@ export interface GeminiOptions extends GeminiContext {
   keyFile: string
   store?: HoleStore
   limiter?: RateLimiter
+  handshakeTimeoutMs?: number
 }
+
+// A client that connects and never finishes the TLS handshake is dropped
+// after this long. No rate limit applies before the handshake, so a longer
+// allowance (Node's default is two minutes) lets anyone hold sockets open for
+// nothing.
+export const GEMINI_HANDSHAKE_TIMEOUT_MS = 10_000
 
 export interface ClientCert {
   fingerprint: string
@@ -110,12 +117,13 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
   const store = opts.store ?? new HoleStore(opts.relays)
   const limiter = opts.limiter ?? new RateLimiter()
   const served: GeminiOptions = { ...opts, holeLimit: opts.holeLimit ?? new InFlightLimit() }
-  return tls.createServer(
+  const server = tls.createServer(
     {
       cert: readFileSync(opts.certFile),
       key: readFileSync(opts.keyFile),
       requestCert: true,
       rejectUnauthorized: false,
+      handshakeTimeout: opts.handshakeTimeoutMs ?? GEMINI_HANDSHAKE_TIMEOUT_MS,
     },
     (socket) => {
       if (!limiter.allow(socket.remoteAddress ?? 'unknown')) {
@@ -167,6 +175,11 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
       })
     },
   )
+  // Node reports a handshake that runs out of time, or any other failure
+  // before the handshake completes, as tlsClientError and leaves the socket
+  // open; without this the handshake timeout would close nothing.
+  server.on('tlsClientError', (_err, socket) => socket.destroy())
+  return server
 }
 
 export async function respondGemini(

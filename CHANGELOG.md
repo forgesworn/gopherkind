@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Gemini now drops a client that connects but does not finish the TLS
+  handshake within 10 s. Node's handshake timeout only reports the failure and
+  leaves the socket open, so until now such a client was held for as long as
+  it stayed connected, and no rate limit applies before the handshake. Any
+  other failure before the handshake completes now closes the socket too.
+
 ## 0.16.19 (2026-12-16)
 
 - The project's own relay is no longer a default relay. It has refused
