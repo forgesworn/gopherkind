@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.18 (2026-12-16)
 
 - A Gemini client that disconnects during the TLS handshake is closed at once
   again. 0.16.17 kept the server's side open from the moment a client
