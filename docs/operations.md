@@ -24,8 +24,9 @@ caller. The bridge runs with `--http-behind-proxy`, `--no-local-trust`,
 signs in through it, over HTTP or Gemini, and proxy traffic has no
 local-operator authority. Each visitor is rate-limited by the single client
 address Caddy supplies. The gopherspace proxy also limits its fetches per
-remote host and in total, and hole pages that read relays share one cap across
-gopher, Gemini and HTTP, whoever is asking.
+remote host and in total, holding part of each limit back for visitors who
+have opened one of the bridge's own pages, and hole pages that read relays
+share one cap across gopher, Gemini and HTTP, whoever is asking.
 
 To serve the project's own hole as its front page and pin it, the bridge
 takes the options below. The reference bridge does not pass them at present,

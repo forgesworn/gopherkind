@@ -27,6 +27,9 @@ before you publish or bridge anything sensitive.
   there is at least no reader pubkey to correlate.
 - **Relays see your network location** unless you use Tor (below).
 - **A bridge is a web server.** It logs what visitors fetch like any other.
+  The bridge itself also holds, in memory for half an hour, the addresses
+  that opened one of its own pages, so its gopherspace proxy can keep some
+  capacity for them during a crawl; nothing of that is written to disk.
   Reading through someone else's bridge means trusting that bridge; reading
   through the terminal client (`gopherkind read`) means trusting only the
   relays you query.

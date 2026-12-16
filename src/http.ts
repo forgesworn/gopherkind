@@ -13,6 +13,7 @@ import type { MenuItem } from './resolve.ts'
 import { HoleStore } from './fetch.ts'
 import { RateLimiter, limitKey } from './ratelimit.ts'
 import { ProxyBudget, type ProxyRefusal } from './proxybudget.ts'
+import { RecentReaders, opensAsReading } from './readers.ts'
 import {
   CLIENT_BUSY,
   InFlightLimit,
@@ -76,6 +77,9 @@ export interface HttpOptions {
   limiter?: RateLimiter
   // Limits on the gopherspace proxy, per remote host and overall.
   proxyBudget?: ProxyBudget
+  // Clients that have lately opened one of the bridge's own pages, for whom
+  // the proxy holds part of its budget back.
+  readers?: RecentReaders
   // Relay-backed pages in flight at once, shared with the other frontends.
   holeLimit?: InFlightLimit | HoleGate
   // Injectable for tests and embedders. The CLI itself supplies only the
@@ -209,6 +213,17 @@ function decodePath(pathname: string): string {
       return decoded
     })
     .join('/')
+}
+
+// Whether a request opens one of the bridge's own pages, judged on the path
+// the router will see, so an encoded spelling of /gopher/ is still a proxied
+// page.
+function opensReading(target: string): boolean {
+  try {
+    return opensAsReading(decodePath(requestPath(target)))
+  } catch {
+    return false
+  }
 }
 
 function requestPath(target: string): string {
@@ -425,6 +440,7 @@ export function createHttpServer(opts: HttpOptions): http.Server {
   const store = opts.store ?? new HoleStore(opts.relays)
   const limiter = opts.limiter ?? new RateLimiter(60, 2)
   const proxyBudget = opts.proxyBudget ?? new ProxyBudget()
+  const readers = opts.readers ?? new RecentReaders()
   const served: HttpOptions = { ...opts, holeLimit: opts.holeLimit ?? new InFlightLimit() }
   // One server-lifetime token authorises the loopback operator's forms. It
   // is embedded in the operator's own pages (which a cross-site attacker
@@ -446,12 +462,17 @@ export function createHttpServer(opts: HttpOptions): http.Server {
       return
     }
     const client = limitKey(rateLimitAddress(req, opts.trustedProxy === true))
+    // Decided before this request counts, so a request never vouches for
+    // itself.
+    const reader = readers.has(client) ? client : undefined
+    if (opensReading(req.url ?? '/')) readers.note(client)
     handle(
       req,
       { ...served, holeLimit: gateFor(served.holeLimit, client) },
       store,
       operatorCsrf,
       proxyBudget,
+      reader,
     )
       .catch((err: unknown) => ({
         status: 500,
@@ -603,7 +624,11 @@ function proxyRefusal(
     page(
       'Busy',
       `<h1>Busy</h1><p>${why} Try again shortly, or read it directly at ` +
-        `<code>${esc(gopherUrl(target))}</code> with a gopher client.</p>`,
+        `<code>${esc(gopherUrl(target))}</code> with a gopher client.</p>` +
+        // Part of the proxy's capacity is kept for visitors who have opened
+        // one of the bridge's own pages, and a cached icon is not fetched
+        // again, so a reader who arrived by a link may need this step.
+        '<p>Arrived here from a link? Open <a href="/">the front page</a>, then try again.</p>',
       signedIn,
     ),
     { ...NO_INDEX, 'retry-after': String(retryAfterSec) },
@@ -641,6 +666,7 @@ async function handle(
   store: HoleStore,
   operatorCsrf: string,
   proxyBudget: ProxyBudget,
+  reader: string | undefined,
 ): Promise<Reply> {
   let path: string
   try {
@@ -735,7 +761,7 @@ async function handle(
       return html(200, page('Search gopherspace', form, signedIn), NO_INDEX)
     }
     // Refuse before any DNS lookup or connection, so a refusal stays cheap.
-    const grant = proxyBudget.acquire(target.host)
+    const grant = proxyBudget.acquire(target.host, reader)
     if (!grant.ok) return proxyRefusal(grant.reason, grant.retryAfterSec, target, signedIn)
     try {
       return await proxyPage(target, q, opts, signedIn)
