@@ -5,8 +5,8 @@ to `127.0.0.1`. Exposing a bridge is an explicit operator decision.
 
 ## Public reference bridge
 
-The reference deployment runs release `v0.16.10` at commit
-`0219a05a6802457bd8a493518bf68a83f5deecb7`, which is the `v0.16.10` tag exactly,
+The reference deployment runs release `v0.16.11` at commit
+`c2124c08950910d7b1543919309aff87764b94bf`, which is the `v0.16.11` tag exactly,
 so the image and the project page served from that checkout are the same
 release with nothing on top:
 
@@ -23,7 +23,8 @@ caller. The bridge runs with `--http-behind-proxy`, `--no-local-trust`,
 `--no-identity` and the HTTPS URL above. Its pages are read-only: nobody
 signs in through it, over HTTP or Gemini, and proxy traffic has no
 local-operator authority. Each visitor is rate-limited by the single client
-address Caddy supplies.
+address Caddy supplies, and the gopherspace proxy also limits its fetches per
+remote host and in total, whoever is asking.
 
 To serve the project's own hole as its front page and pin it, the bridge
 takes the options below. The reference bridge does not pass them at present,
