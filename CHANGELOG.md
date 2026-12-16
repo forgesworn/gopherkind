@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.11 (2026-12-16)
 
 - The HTTP bridge's gopherspace proxy now limits its fetches per remote host
   and in total, whoever is asking. A crawler swarm of thousands of addresses,
