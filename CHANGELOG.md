@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.13 (2026-12-16)
 
 - NIP-05 lookups that the HTTP frontend makes for a visitor (`/go` and
   `/name@domain`) no longer use the library's fetch. The bridge resolves the
