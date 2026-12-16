@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- A gopher or Gemini client that closes its own side of the connection once
+  it has sent its request now gets its reply. Both servers used to close the
+  connection as soon as the client did, so the reply to any page not ready at
+  once, such as an uncached hole page, was lost and the client saw an empty
+  answer; netcat does this by default. A client that closes before sending a
+  whole request is still closed straight away.
+
 ## 0.16.16 (2026-12-16)
 
 - Each client now gets a share of the cap on hole pages: at most 4 pages that

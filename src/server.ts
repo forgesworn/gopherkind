@@ -50,7 +50,9 @@ export function createGopherServer(opts: ServeOptions): net.Server {
   const store = opts.store ?? new HoleStore(opts.relays)
   const limiter = opts.limiter ?? new RateLimiter()
   const served: ServeOptions = { ...opts, holeLimit: opts.holeLimit ?? new InFlightLimit() }
-  return net.createServer((socket) => {
+  // A client may close its own side once it has sent the selector; the reply
+  // must still go back, so the server keeps its side open until it answers.
+  return net.createServer({ allowHalfOpen: true }, (socket) => {
     if (!limiter.allow(socket.remoteAddress ?? 'unknown')) {
       refuseConnection(socket, renderError('rate limited, slow down'))
       return
@@ -64,6 +66,10 @@ export function createGopherServer(opts: ServeOptions): net.Server {
     socket.on('error', () => socket.destroy())
     let buf = ''
     let handled = false
+    // Closed before a whole selector arrived: nothing to answer, close now.
+    socket.on('end', () => {
+      if (!handled) socket.end()
+    })
     socket.on('data', (chunk) => {
       if (handled) return
       buf += chunk.toString('utf8')
