@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A Gemini client that disconnects during the TLS handshake is closed at once
+  again. 0.16.17 kept the server's side open from the moment a client
+  connected, so such a client was held until the two-minute handshake timeout
+  instead of being closed. The server's side now stays open only once the
+  handshake is done.
+- Correction to the 0.16.17 entry: not every netcat closes its own side by
+  default. The macOS one does; the OpenBSD one, which most Linux systems ship,
+  does so only with `-N` or `-q`.
+
 ## 0.16.17 (2026-12-16)
 
 - A gopher or Gemini client that closes its own side of the connection once

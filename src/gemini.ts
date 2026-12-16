@@ -116,9 +116,6 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
       key: readFileSync(opts.keyFile),
       requestCert: true,
       rejectUnauthorized: false,
-      // A client may close its side once the request is sent; keep ours open
-      // until the response has gone.
-      allowHalfOpen: true,
     },
     (socket) => {
       if (!limiter.allow(socket.remoteAddress ?? 'unknown')) {
@@ -136,6 +133,11 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
       const deadline = setTimeout(() => socket.destroy(), 30_000)
       socket.on('close', () => clearTimeout(deadline))
       socket.on('error', () => socket.destroy())
+      // A client may close its side once the request is sent; keep ours open
+      // until the response has gone. Only now the handshake is done: set on
+      // the server, it would also hold a client that leaves mid-handshake
+      // until the handshake timeout.
+      socket.allowHalfOpen = true
       let buf = ''
       let handled = false
       // Closed before a whole request arrived: nothing to answer, close now.
