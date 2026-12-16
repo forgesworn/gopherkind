@@ -116,6 +116,9 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
       key: readFileSync(opts.keyFile),
       requestCert: true,
       rejectUnauthorized: false,
+      // A client may close its side once the request is sent; keep ours open
+      // until the response has gone.
+      allowHalfOpen: true,
     },
     (socket) => {
       if (!limiter.allow(socket.remoteAddress ?? 'unknown')) {
@@ -135,6 +138,10 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
       socket.on('error', () => socket.destroy())
       let buf = ''
       let handled = false
+      // Closed before a whole request arrived: nothing to answer, close now.
+      socket.on('end', () => {
+        if (!handled) socket.end()
+      })
       socket.on('data', (chunk) => {
         if (handled) return
         buf += chunk.toString('utf8')
