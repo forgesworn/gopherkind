@@ -1077,6 +1077,47 @@ test('the gopherspace proxy', async (t) => {
     assert.match(await res.text(), /to spare that server/)
   })
 
+  await t.test('a reader is not locked out of a host a swarm has drained', async (t2) => {
+    const hosts: string[] = []
+    const base = await start(t2, {
+      trustedProxy: true,
+      // a burst of 10 holds 3 back for readers, leaving the swarm 7
+      proxyBudget: new ProxyBudget({ hostBurst: 10, hostPerSec: 0 }),
+      proxyFetch: async (target) => {
+        hosts.push(target.host)
+        return fetched
+      },
+    })
+    const from = (address: string): RequestInit => ({
+      headers: { 'x-forwarded-for': address },
+    })
+    for (let i = 1; i <= 7; i++) {
+      const ok = await fetch(`${base}/gopher/1.2.3.4/0/${i}`, from(`198.51.100.${i}`))
+      assert.equal(ok.status, 200)
+      await ok.text()
+    }
+    const drained = await fetch(`${base}/gopher/1.2.3.4/0/x`, from('198.51.100.50'))
+    assert.equal(drained.status, 429)
+    await drained.text()
+    // fetching robots.txt first does not make a reader, and neither does an
+    // encoded spelling of a proxied page
+    await (await fetch(`${base}/robots.txt`, from('198.51.100.51'))).text()
+    const crawler = await fetch(`${base}/gopher/1.2.3.4/0/y`, from('198.51.100.51'))
+    assert.equal(crawler.status, 429)
+    await crawler.text()
+    for (let i = 0; i < 2; i++) {
+      const encoded = await fetch(`${base}/%67opher/1.2.3.4/0/z`, from('198.51.100.52'))
+      assert.equal(encoded.status, 429)
+      await encoded.text()
+    }
+    // a person opens the bridge (its icon is enough), then follows a link
+    await (await fetch(`${base}/favicon.png`, from('203.0.113.7'))).arrayBuffer()
+    const reader = await fetch(`${base}/gopher/1.2.3.4/0/page`, from('203.0.113.7'))
+    assert.equal(reader.status, 200)
+    await reader.text()
+    assert.equal(hosts.length, 8)
+  })
+
   await t.test('a refusal comes before any DNS lookup', async (t2) => {
     const base = await start(t2, {
       proxyBudget: new ProxyBudget({ maxInFlight: 0 }),

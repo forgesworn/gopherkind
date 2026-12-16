@@ -217,4 +217,8 @@ total, independently of any per-visitor limit, since a crawler spread across
 many addresses never reaches a per-visitor limit. It SHOULD refuse beyond
 those limits before resolving or connecting, with a `Retry-After` and the
 page's `gopher://` address, and its replies SHOULD carry
-`X-Robots-Tag: noindex, nofollow`.
+`X-Robots-Tag: noindex, nofollow`. Because such a crawl can use up a host's
+share for everyone, a proxy MAY hold part of each limit back for clients that
+have lately opened one of the bridge's own pages, with a small allowance each,
+provided the held-back part is carved out of the limit rather than added to
+it.

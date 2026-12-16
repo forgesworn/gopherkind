@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- A crawl through the gopherspace proxy can no longer lock readers out of a
+  host. The proxy's limits per remote host and in total are shared, so a
+  swarm of addresses walking one host used them all and every reader of that
+  host got `429` until the swarm moved on. Part of each limit (30%) is now
+  held back for clients that have opened one of the bridge's own pages in the
+  last half hour, each with up to 4 pages from a host and then one every ten
+  seconds. On the reference bridge on 16 December 2026, none of the 824
+  addresses fetching proxied pages in five minutes opened anything else. The
+  held-back part comes out of each limit, so a host is spared as much as
+  before; the open part a swarm can use is 14 requests to a host, then 0.35 a
+  second. Reader addresses are held in memory only, at most 20,000, for half
+  an hour. A crawler that opens a bridge page first gets the same small share
+  as anyone.
+
 ## 0.16.20 (2026-12-16)
 
 - Gemini now drops a client that connects but does not finish the TLS

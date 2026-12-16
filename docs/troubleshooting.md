@@ -128,11 +128,17 @@ address), so that one heavy client cannot fill the shared cap. Wait for the
 pages you already asked for, or try again in a few seconds.
 
 **A proxied gopher page says `Busy` (`503` or `429`).** The proxy limits its
-fetches per remote host and in total, whoever is asking: 20 requests to a host
-and then one every two seconds, at most 4 at once to one host and 24 in all.
-A reader sees this when a crawler, or a crowd, is walking the same host through
-the bridge. The page names the `gopher://` address to read directly, and the
-`Retry-After` header says when to try again.
+fetches per remote host and in total: 20 requests to a host and then one every
+two seconds, at most 4 at once to one host and 24 in all. A reader sees this
+when a crawler, or a crowd, is walking the same host through the bridge. The
+page names the `gopher://` address to read directly, and the `Retry-After`
+header says when to try again. Part of each limit (6 of the 20 requests,
+0.15 of the 0.5 a second, 1 of the 4 and 7 of the 24) is held back for
+readers who have opened one of the bridge's own pages in the last half hour,
+each with up to 4 pages from a host and then one every ten seconds, so a crawl
+spread across many addresses cannot use the whole of it. Opening the bridge's
+front page, or any page of its own, and trying again is therefore often
+enough.
 
 **`--hostname is required when --host is a wildcard address`.** Gopher menus
 carry an absolute host and port. Binding to `0.0.0.0` gives the bridge no way
