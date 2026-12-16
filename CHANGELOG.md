@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.12 (2026-12-16)
 
 - Hole pages now share one cap across gopher, Gemini and HTTP: at most 16
   pages that read Nostr relays are built at once. Every npub is a hole and
