@@ -1,6 +1,6 @@
 {
   "name": "gopherkind",
-  "version": "0.16.15",
+  "version": "0.16.16",
   "description": "Signed gopherholes on Nostr relays, with Gopher, Gemini, HTTP and CLI readers.",
   "type": "module",
   "license": "MIT",
