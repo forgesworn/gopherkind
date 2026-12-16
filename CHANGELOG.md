@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Each client now gets a share of the cap on hole pages: at most 4 pages that
+  read relays at once per address, across gopher, Gemini and HTTP together,
+  with an IPv6 /64 counted as one address. Over its share a client is told to
+  slow down (HTTP `429` with `Retry-After`, Gemini `44`, gopher a type 3 error
+  starting `slow down:`), while other readers keep their places. On the
+  reference bridge the shared cap of 16 kept filling and a quarter of requests
+  for the project's own hole were refused, while two Gemini clients, each
+  admitted at about one request a second, were its heaviest traffic.
+
 ## 0.16.15 (2026-12-16)
 
 - The bridge now closes its connection to a relay outside its own set once

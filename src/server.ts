@@ -10,8 +10,8 @@ import {
   type BridgeAddr,
 } from './render.ts'
 import { HoleStore } from './fetch.ts'
-import { RateLimiter, refuseConnection } from './ratelimit.ts'
-import { BUSY, InFlightLimit, limited } from './inflight.ts'
+import { RateLimiter, limitKey, refuseConnection } from './ratelimit.ts'
+import { BUSY, InFlightLimit, limited, CLIENT_BUSY, gateFor, type HoleGate } from './inflight.ts'
 import { resolveRoute, type Content } from './router.ts'
 import { parseProfile, displayName } from './virtual.ts'
 import { matchPersonal, resolvePersonal, PERSONAL_ROOT } from './personal.ts'
@@ -37,7 +37,7 @@ export interface ServeOptions {
   limiter?: RateLimiter
   // Relay-backed pages in flight at once, shared with the other frontends.
   // createGopherServer supplies one when absent; respond() alone has none.
-  holeLimit?: InFlightLimit
+  holeLimit?: InFlightLimit | HoleGate
 }
 
 function isLoopback(addr: string | undefined): boolean {
@@ -75,7 +75,8 @@ export function createGopherServer(opts: ServeOptions): net.Server {
       if (nl === -1) return
       handled = true
       const line = buf.slice(0, nl).replace(/\r$/, '')
-      respond(line, served, store, local)
+      const client = limitKey(socket.remoteAddress ?? 'unknown')
+      respond(line, { ...served, holeLimit: gateFor(served.holeLimit, client) }, store, local)
         .catch((err) => renderError(err instanceof Error ? err.message : 'internal error'))
         .then((out) => socket.end(out))
     })
@@ -124,11 +125,14 @@ export async function respond(
     resolveRoute(route, store, { virtual: opts.virtual !== false }),
   )
   if (content === BUSY) return renderError(HOLE_BUSY)
+  if (content === CLIENT_BUSY) return renderError(HOLE_CLIENT_BUSY)
   return toGopher(content, opts.bridge, route.kind === 'search')
 }
 
 export const HOLE_BUSY =
   'busy: this bridge is reading as many holes from relays as it can at once, try again shortly'
+export const HOLE_CLIENT_BUSY =
+  'slow down: you already have several hole pages loading from this bridge, try again shortly'
 
 function toGopher(content: Content, bridge: BridgeAddr, banner: boolean): string {
   switch (content.kind) {

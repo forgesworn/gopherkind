@@ -7,8 +7,8 @@ import { resolveRoute, type Content } from './router.ts'
 import { renderGemtextMenu } from './gemtext.ts'
 import type { MenuItem } from './resolve.ts'
 import { HoleStore } from './fetch.ts'
-import { RateLimiter, refuseConnection } from './ratelimit.ts'
-import { BUSY, InFlightLimit, limited } from './inflight.ts'
+import { RateLimiter, limitKey, refuseConnection } from './ratelimit.ts'
+import { InFlightLimit, limited, gateFor, type HoleGate, isRefusal } from './inflight.ts'
 import { parseProfile, displayName } from './virtual.ts'
 import { NOTE_KIND, firstLine, isoDate } from './protocol.ts'
 import { findSecret } from './secretguard.ts'
@@ -62,7 +62,7 @@ export interface GeminiContext {
   identity?: IdentityService
   // Relay-backed pages in flight at once, shared with the other frontends.
   // createGeminiServer supplies one when absent; respondGemini alone has none.
-  holeLimit?: InFlightLimit
+  holeLimit?: InFlightLimit | HoleGate
 }
 
 // Gemini's own status for this: 44 SLOW DOWN, with the seconds to wait.
@@ -146,7 +146,13 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
         if (nl === -1) return
         handled = true
         const line = buf.slice(0, nl).replace(/\r$/, '')
-        respondGemini(line, served, store, cert)
+        const client = limitKey(socket.remoteAddress ?? 'unknown')
+        respondGemini(
+          line,
+          { ...served, holeLimit: gateFor(served.holeLimit, client) },
+          store,
+          cert,
+        )
           .catch(() => '40 internal error\r\n')
           .then((out) => socket.end(out))
       })
@@ -195,7 +201,7 @@ export async function respondGemini(
         { virtual: ctx.virtual },
       ),
     )
-    if (content === BUSY) return HOLE_BUSY_GEMINI
+    if (isRefusal(content)) return HOLE_BUSY_GEMINI
     return toGemini(content)
   }
 
@@ -214,7 +220,7 @@ export async function respondGemini(
   const content = await limited(ctx.holeLimit, () =>
     resolveRoute(route, store, { virtual: ctx.virtual }),
   )
-  if (content === BUSY) return HOLE_BUSY_GEMINI
+  if (isRefusal(content)) return HOLE_BUSY_GEMINI
   return toGemini(content)
 }
 
