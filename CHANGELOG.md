@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.17 (2026-12-16)
 
 - A gopher or Gemini client that closes its own side of the connection once
   it has sent its request now gets its reply. Both servers used to close the
