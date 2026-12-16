@@ -11,6 +11,7 @@ import {
 } from './render.ts'
 import { HoleStore } from './fetch.ts'
 import { RateLimiter } from './ratelimit.ts'
+import { BUSY, InFlightLimit, limited } from './inflight.ts'
 import { resolveRoute, type Content } from './router.ts'
 import { parseProfile, displayName } from './virtual.ts'
 import { matchPersonal, resolvePersonal, PERSONAL_ROOT } from './personal.ts'
@@ -34,6 +35,9 @@ export interface ServeOptions {
   localTrust?: boolean
   store?: HoleStore
   limiter?: RateLimiter
+  // Relay-backed pages in flight at once, shared with the other frontends.
+  // createGopherServer supplies one when absent; respond() alone has none.
+  holeLimit?: InFlightLimit
 }
 
 function isLoopback(addr: string | undefined): boolean {
@@ -45,6 +49,7 @@ function isLoopback(addr: string | undefined): boolean {
 export function createGopherServer(opts: ServeOptions): net.Server {
   const store = opts.store ?? new HoleStore(opts.relays)
   const limiter = opts.limiter ?? new RateLimiter()
+  const served: ServeOptions = { ...opts, holeLimit: opts.holeLimit ?? new InFlightLimit() }
   return net.createServer((socket) => {
     if (!limiter.allow(socket.remoteAddress ?? 'unknown')) {
       socket.end(renderError('rate limited, slow down'))
@@ -70,7 +75,7 @@ export function createGopherServer(opts: ServeOptions): net.Server {
       if (nl === -1) return
       handled = true
       const line = buf.slice(0, nl).replace(/\r$/, '')
-      respond(line, opts, store, local)
+      respond(line, served, store, local)
         .catch((err) => renderError(err instanceof Error ? err.message : 'internal error'))
         .then((out) => socket.end(out))
     })
@@ -115,9 +120,15 @@ export async function respond(
     return renderError(err instanceof SelectorError ? err.message : 'bad selector')
   }
   if (route.kind === 'welcome') return welcome(opts, store, personalAllowed)
-  const content = await resolveRoute(route, store, { virtual: opts.virtual !== false })
+  const content = await limited(opts.holeLimit, () =>
+    resolveRoute(route, store, { virtual: opts.virtual !== false }),
+  )
+  if (content === BUSY) return renderError(HOLE_BUSY)
   return toGopher(content, opts.bridge, route.kind === 'search')
 }
+
+export const HOLE_BUSY =
+  'busy: this bridge is reading as many holes from relays as it can at once, try again shortly'
 
 function toGopher(content: Content, bridge: BridgeAddr, banner: boolean): string {
   switch (content.kind) {

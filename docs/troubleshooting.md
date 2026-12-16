@@ -112,6 +112,15 @@ visitors share one rate limit. Pass `--http-behind-proxy` with an HTTPS
 `X-Forwarded-For` with the single client address. Add `--no-identity` as well
 if the bridge should not offer sign-in.
 
+**A hole page says `Busy` (HTTP `503`, Gemini `44`, or a gopher error
+starting `busy:`).** The bridge builds at most 16 pages that read Nostr relays
+at once, across gopher, Gemini and HTTP together, and answers the rest straight
+away. A reader sees this when a crawler is walking hole pages through the
+bridge. Cached pages finish at once and give their place straight back, so
+the cap fills only while many uncached pages are being read, but while it is
+full every hole page is refused, on every frontend. Try again in a few
+seconds.
+
 **A proxied gopher page says `Busy` (`503` or `429`).** The proxy limits its
 fetches per remote host and in total, whoever is asking: 20 requests to a host
 and then one every two seconds, at most 4 at once to one host and 24 in all.

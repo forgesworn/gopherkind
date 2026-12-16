@@ -164,6 +164,12 @@ Frontends SHOULD serve a robots policy which prevents a bridge's proxy and
 account routes from turning into a crawler gateway while allowing authored
 documents to be indexed.
 
+Every npub is a hole, so hole pages are an endless URL space as well, and a
+robots policy binds only the crawlers that read it. A bridge SHOULD bound the
+relay-backed pages it builds at once, across all its frontends together, and
+SHOULD answer beyond that bound at once without reading a relay: HTTP `503`
+with `Retry-After`, Gemini `44`, gopher a type 3 error.
+
 ## Identity features
 
 A Gemini frontend MAY bind a client certificate fingerprint to a NIP-46
