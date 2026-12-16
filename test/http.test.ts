@@ -1074,7 +1074,10 @@ test('the gopherspace proxy', async (t) => {
     const res = await fetch(`${base}/gopher/1.2.3.4/0/c`)
     assert.equal(res.status, 429)
     assert.equal(res.headers.get('retry-after'), '2')
-    assert.match(await res.text(), /to spare that server/)
+    const body = await res.text()
+    assert.match(body, /to spare that server/)
+    // a reader who came by a link is shown the way to the held-back share
+    assert.match(body, /Open <a href="\/">the front page<\/a>, then try again/)
   })
 
   await t.test('a reader is not locked out of a host a swarm has drained', async (t2) => {

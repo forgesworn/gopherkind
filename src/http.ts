@@ -624,7 +624,11 @@ function proxyRefusal(
     page(
       'Busy',
       `<h1>Busy</h1><p>${why} Try again shortly, or read it directly at ` +
-        `<code>${esc(gopherUrl(target))}</code> with a gopher client.</p>`,
+        `<code>${esc(gopherUrl(target))}</code> with a gopher client.</p>` +
+        // Part of the proxy's capacity is kept for visitors who have opened
+        // one of the bridge's own pages, and a cached icon is not fetched
+        // again, so a reader who arrived by a link may need this step.
+        '<p>Arrived here from a link? Open <a href="/">the front page</a>, then try again.</p>',
       signedIn,
     ),
     { ...NO_INDEX, 'retry-after': String(retryAfterSec) },
