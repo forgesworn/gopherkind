@@ -289,10 +289,13 @@ for the HTTPS origin and rate-limits visitors separately. NIP-05 names work in
 the HTTP opener and as direct paths, but redirect to an npub URL so links are
 portable between bridges.
 
-Default relays are Damus, nos.lol, Primal and relay.trotters.cc, the
-project's own. That last one is there because a general-purpose relay may
-refuse an unfamiliar kind: Damus rejects every kind 31436 document, so a hole
-published only to the popular set can be unreadable through them. `--relay` (repeatable)
+Default relays are Damus, nos.lol and Primal. A general-purpose relay may
+refuse an unfamiliar kind or drop it on retention (Damus rejected kind 31436
+documents when the bridge was first deployed), so a hole published only to
+the popular set can be unreadable through them: publish to a relay you run or
+trust as well, one that serves anonymous reads, since a bridge holds no key to
+sign in with. The project's own relay was a default until it stopped serving
+anonymous reads. `--relay` (repeatable)
 replaces them. `--hostname` and `--public-port` control the address
 written into gopher menus, which matters behind NAT or a port
 redirect. `--pin` puts holes on the welcome menu under their profile
@@ -417,7 +420,9 @@ the listener sits behind TLS. A non-loopback bind
 requires `--http-behind-proxy`, an HTTPS `--http-url`, and
 `--no-local-trust`; the HTTP port must not be exposed directly. Identity is
 disabled automatically on an ordinary public bind, so direct plaintext
-deployment is read-only. Turn the frontend off entirely with `--no-http`.
+deployment is read-only. A proxied bridge without sign-in adds `--no-identity`
+to the proxy options, which keeps each visitor's rate limit separate. Turn the
+frontend off entirely with `--no-http`.
 
 Operator trust is decided by connection origin (loopback), so behind a
 reverse proxy every request would look local. Pass `--no-local-trust` for any

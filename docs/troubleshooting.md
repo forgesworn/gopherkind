@@ -105,6 +105,35 @@ an explicit contract. Behind a reverse proxy every request arrives from
 loopback, so operator trust must be switched off or every visitor would be
 treated as you.
 
+**Every visitor gets `429 slow down` behind a proxy.** Without
+`--http-behind-proxy` the bridge sees only the proxy's address, so all
+visitors share one rate limit. Pass `--http-behind-proxy` with an HTTPS
+`--http-url` and `--no-local-trust`, and have the proxy replace
+`X-Forwarded-For` with the single client address. Add `--no-identity` as well
+if the bridge should not offer sign-in.
+
+**A hole page says `Busy` (HTTP `503`, Gemini `44`, or a gopher error
+starting `busy:`).** The bridge builds at most 16 pages that read Nostr relays
+at once, across gopher, Gemini and HTTP together, and answers the rest straight
+away. A reader sees this when a crawler is walking hole pages through the
+bridge. Cached pages finish at once and give their place straight back, so
+the cap fills only while many uncached pages are being read, but while it is
+full every hole page is refused, on every frontend. Try again in a few
+seconds.
+
+**A hole page says `Slow down` (HTTP `429`, Gemini `44`, or a gopher error
+starting `slow down:`).** Each address may have at most 4 hole pages loading
+at once, across gopher, Gemini and HTTP together (an IPv6 /64 counts as one
+address), so that one heavy client cannot fill the shared cap. Wait for the
+pages you already asked for, or try again in a few seconds.
+
+**A proxied gopher page says `Busy` (`503` or `429`).** The proxy limits its
+fetches per remote host and in total, whoever is asking: 20 requests to a host
+and then one every two seconds, at most 4 at once to one host and 24 in all.
+A reader sees this when a crawler, or a crowd, is walking the same host through
+the bridge. The page names the `gopher://` address to read directly, and the
+`Retry-After` header says when to try again.
+
 **`--hostname is required when --host is a wildcard address`.** Gopher menus
 carry an absolute host and port. Binding to `0.0.0.0` gives the bridge no way
 to guess which name clients use.

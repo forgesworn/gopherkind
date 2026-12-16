@@ -23,6 +23,7 @@ export function fetchGopher(
   connectHost?: string,
   timeoutMs = 10_000,
   maxBytes = 512 * 1024,
+  deadlineMs = 20_000,
 ): Promise<string> {
   const request = query === undefined ? target.selector : `${target.selector}\t${query}`
   return new Promise((resolve, reject) => {
@@ -42,6 +43,14 @@ export function fetchGopher(
       socket.destroy()
       reject(new Error(`${target.host}:${target.port} timed out`))
     })
+    // The idle timer above restarts on every chunk, so a server that drips a
+    // byte at a time could hold a fetch, and its place in the bridge's proxy
+    // budget, for as long as it liked. This one does not restart.
+    const deadline = setTimeout(() => {
+      socket.destroy()
+      reject(new Error(`${target.host}:${target.port} took too long`))
+    }, deadlineMs)
+    socket.on('close', () => clearTimeout(deadline))
     socket.on('data', (chunk: Buffer) => {
       total += chunk.length
       if (total > maxBytes) {

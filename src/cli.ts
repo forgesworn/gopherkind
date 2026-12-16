@@ -9,6 +9,7 @@ import { createGopherServer } from './server.ts'
 import { createGeminiServer } from './gemini.ts'
 import { HoleStore } from './fetch.ts'
 import { RateLimiter } from './ratelimit.ts'
+import { InFlightLimit } from './inflight.ts'
 import { ensureSelfSignedCert } from './certs.ts'
 import { PairingStore } from './identity.ts'
 import { Nip46Client } from './nip46client.ts'
@@ -35,19 +36,15 @@ import { BookmarkStore } from './bookmarks.ts'
 import { aboutContent } from './about.ts'
 import { renderForTerminal } from './cliview.ts'
 
-// relay.trotters.cc is the project's own relay. It is in the defaults as the
-// reliability anchor: a general-purpose relay may refuse an unfamiliar kind or
-// drop it on retention, and the popular set changed without notice before
-// (relay.damus.io rejected every kind 31436 document when this list was
-// written; it accepted one in testing on 2026-08-07). A hole published only
-// to relays you do not run is readable exactly as long as they feel like
-// keeping it. `--relay` replaces this list entirely.
-const DEFAULT_RELAYS = [
-  'wss://relay.damus.io',
-  'wss://nos.lol',
-  'wss://relay.primal.net',
-  'wss://relay.trotters.cc',
-]
+// Widely used public relays. A general-purpose relay may refuse an unfamiliar
+// kind or drop it on retention, and the popular set has changed without notice
+// before (relay.damus.io rejected every kind 31436 document when this list was
+// first written; it accepted one in testing on 2026-08-07), so publish to a
+// relay you run or trust as well. The project's own relay was a default until
+// it stopped serving anonymous reads: a bridge holds no key to sign in with,
+// so every read waited about five seconds for its refusal. `--relay` replaces
+// this list entirely.
+const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net']
 
 const USAGE = `usage:
   read and browse (no identity needed):
@@ -195,6 +192,8 @@ if (command === 'serve') {
   const advertisedPort = Number(values['public-port'] ?? values.port)
   const store = new HoleStore(relays)
   const limiter = new RateLimiter()
+  // One cap on relay-backed pages in flight, shared by gopher, Gemini and HTTP.
+  const holeLimit = new InFlightLimit()
   const servers: NetServer[] = []
 
   const serveStateDir = values['state-dir'] ?? path.join(os.homedir(), '.gopherkind')
@@ -235,7 +234,6 @@ if (command === 'serve') {
     if (!values['no-local-trust']) {
       fail('--http-behind-proxy requires --no-local-trust')
     }
-    if (values['no-identity']) fail('--http-behind-proxy conflicts with --no-identity')
   }
   const trustLoopback = bindIsLoopback || values['trust-loopback-anyway']
   if (!bindIsLoopback && !values['no-local-trust'] && !values['trust-loopback-anyway']) {
@@ -275,6 +273,7 @@ if (command === 'serve') {
     signerFactory,
     store,
     limiter,
+    holeLimit,
   })
   servers.push(gopher)
   gopher.listen(port, values.host, () => {
@@ -311,6 +310,7 @@ if (command === 'serve') {
         keyFile: certs.key,
         store,
         limiter,
+        holeLimit,
       })
       servers.push(gemini)
       gemini.listen(geminiPort, values.host, () => {
@@ -336,6 +336,7 @@ if (command === 'serve') {
       localTrust: httpLocalTrust,
       store,
       limiter: new RateLimiter(60, 2),
+      holeLimit,
       publicUrl: publicHttpUrl,
       trustedProxy: httpBehindProxy,
     })
@@ -345,8 +346,12 @@ if (command === 'serve') {
         `gopherkind: http on ${values.host}:${httpPort}  (lynx http://localhost:${httpPort}/)`,
       )
       if (httpLocalTrust) console.log('  loopback requests act as you, using your stored pairing')
-      if (httpBehindProxy) {
+      if (httpBehindProxy && httpIdentity) {
         console.log(`  HTTP identity is ON behind the explicit TLS proxy at ${publicHttpUrl}`)
+      } else if (httpBehindProxy) {
+        console.log(
+          `  HTTP identity is OFF behind the TLS proxy at ${publicHttpUrl}; plain HTTP is read-only.`,
+        )
       } else if (!bindIsLoopback) {
         console.log('  HTTP identity is OFF on a public bind; plain HTTP is read-only.')
       }

@@ -23,12 +23,30 @@ gopherkind.com {
 		file_server
 	}
 
+	# 16 Dec 2026: a scraper swarm walked this hole's endless game-state URLs
+	# through the bridge, about 700 a second from thousands of addresses,
+	# loading both this box and the hole. Each move is a new URL, so there is
+	# nothing here worth indexing. Refused before the bridge; Gopher and Gemini
+	# clients still reach the hole directly.
+	@solitaire path /gopher/worldofsolitaire.com /gopher/worldofsolitaire.com/*
+	handle @solitaire {
+		respond "Gone: this hole's game pages are not served over HTTPS." 410
+	}
+
 	handle {
 		reverse_proxy 127.0.0.1:8070 {
 			header_up Host {host}
 			header_up X-Forwarded-Proto https
 			header_up X-Forwarded-For {client_ip}
+			# 16 Dec 2026: at most 64 bridge requests in flight (normal peak
+			# about 40); the rest get the 503 below at once, so a flood here
+			# cannot pile up behind the bridge.
+			unhealthy_request_count 64
 		}
+	}
+	handle_errors 503 {
+		header Retry-After 30
+		respond "Busy: too many requests at once. Please try again in a minute." 503
 	}
 
 	header {

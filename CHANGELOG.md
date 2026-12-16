@@ -1,5 +1,145 @@
 # Changelog
 
+## 0.16.20 (2026-12-16)
+
+- Gemini now drops a client that connects but does not finish the TLS
+  handshake within 10 s. Node's handshake timeout only reports the failure and
+  leaves the socket open, so until now such a client was held for as long as
+  it stayed connected, and no rate limit applies before the handshake. Any
+  other failure before the handshake completes now closes the socket too.
+
+## 0.16.19 (2026-12-16)
+
+- The project's own relay is no longer a default relay. It has refused
+  anonymous reads since October, and a bridge holds no key to sign in with,
+  so every read through the default relays waited about five seconds for its
+  refusal. On the reference bridge an uncached hole page took 5 to 10 s with
+  it and 0.4 to 1.1 s without. The defaults are now Damus, nos.lol and Primal;
+  `--relay` still sets any list, and a hole should also be published to a
+  relay its author runs or trusts that serves anonymous reads.
+
+## 0.16.18 (2026-12-16)
+
+- A Gemini client that disconnects during the TLS handshake is closed at once
+  again. 0.16.17 kept the server's side open from the moment a client
+  connected, so such a client was held until the two-minute handshake timeout
+  instead of being closed. The server's side now stays open only once the
+  handshake is done.
+- Correction to the 0.16.17 entry: not every netcat closes its own side by
+  default. The macOS one does; the OpenBSD one, which most Linux systems ship,
+  does so only with `-N` or `-q`.
+
+## 0.16.17 (2026-12-16)
+
+- A gopher or Gemini client that closes its own side of the connection once
+  it has sent its request now gets its reply. Both servers used to close the
+  connection as soon as the client did, so the reply to any page not ready at
+  once, such as an uncached hole page, was lost and the client saw an empty
+  answer; netcat does this by default. A client that closes before sending a
+  whole request is still closed straight away.
+
+## 0.16.16 (2026-12-16)
+
+- Each client now gets a share of the cap on hole pages: at most 4 pages that
+  read relays at once per address, across gopher, Gemini and HTTP together,
+  with an IPv6 /64 counted as one address. Over its share a client is told to
+  slow down (HTTP `429` with `Retry-After`, Gemini `44`, gopher a type 3 error
+  starting `slow down:`), while other readers keep their places. On the
+  reference bridge the shared cap of 16 kept filling and a quarter of requests
+  for the project's own hole were refused, while two Gemini clients, each
+  admitted at about one request a second, were its heaviest traffic.
+
+## 0.16.15 (2026-12-16)
+
+- The bridge now closes its connection to a relay outside its own set once
+  nothing has used it for 15 seconds. Reading an author goes through the
+  relays that author lists for publishing, and through relay hints from links,
+  and the relay pool kept every such connection open until the process
+  ended. Crawled across many authors, the reference bridge held 145
+  connections to 110 relays after 25 minutes, and the number only grew. The
+  bridge's own relays stay open, and a relay another read is still using is
+  not closed.
+
+## 0.16.14 (2026-12-16)
+
+- Connections the gopher and Gemini servers refuse for sending too fast are now
+  closed properly. The refusal was written but the socket was never read, so
+  the server never learned that the client had gone and kept the socket's
+  descriptor, and the memory behind it, for the life of the process: one per
+  refused connection. One Gemini client on the reference bridge made about 2
+  connections a second against a limit of 1 a second, and the bridge reached
+  483 MiB of its 512 MiB limit 41 minutes after starting. A refused gopher client that reset the connection
+  also crashed the process. The refused request is now read and discarded,
+  errors are handled, and the socket is destroyed after 5 seconds if the client
+  never closes.
+
+## 0.16.13 (2026-12-16)
+
+- NIP-05 lookups that the HTTP frontend makes for a visitor (`/go` and
+  `/name@domain`) no longer use the library's fetch. The bridge resolves the
+  visitor's domain itself and refuses loopback, private and link-local
+  addresses at connection time, as the gopher proxy does, and refuses such
+  an address written as an IP literal before connecting. It ignores
+  redirects, gives up after 5 seconds and refuses an answer larger than
+  256 KiB. Only a 64-character lowercase hex key for the exact name is
+  accepted. The CLI keeps the library's lookup, since its user fetches on
+  their own behalf.
+
+## 0.16.12 (2026-12-16)
+
+- Hole pages now share one cap across gopher, Gemini and HTTP: at most 16
+  pages that read Nostr relays are built at once. Every npub is a hole and
+  every hole links to more npubs, so a crawler can walk a bridge's hole pages
+  without end, and each page not already cached reads several relays. Past
+  the cap the bridge answers at once without reading a relay: HTTP `503` with
+  `Retry-After`, Gemini `44` (slow down), gopher a type 3 error starting
+  `busy:`. Cached pages give their place back at once, and the welcome, about
+  and `robots.txt` pages are not limited. A page still unfinished after 30
+  seconds is answered busy and gives its place back, so reads that never
+  settle cannot fill the cap for good. NIP-05 lookups on the HTTP frontend
+  (`/go` and `/name@domain`) share the same cap.
+- The cap has no key. While a crawl fills it, readers on every frontend are
+  refused too, authored and cached pages included, until it eases.
+
+## 0.16.11 (2026-12-16)
+
+- The HTTP bridge's gopherspace proxy now limits its fetches per remote host
+  and in total, whoever is asking. A crawler swarm of thousands of addresses,
+  about one request each, walked a gopher game's endless move URLs through a
+  public bridge at about 700 a second: the per-visitor limit never saw it, the
+  bridge sat at its CPU limit and kept restarting, and every request also
+  landed on the game's own server. A host now gets 20 requests and then one every two
+  seconds, with at most 4 fetches to it and 24 in all at once. Past those
+  limits the bridge answers at once with `429` or `503`, a `Retry-After` and
+  the page's `gopher://` address, before any DNS lookup or connection.
+- A gopher fetch now ends after 20 seconds in all, not only after 10 seconds
+  of silence, so a server that drips bytes cannot hold a place in the
+  proxy's limits.
+- Every reply from the proxy now carries `X-Robots-Tag: noindex, nofollow`,
+  for crawlers that arrive by a link rather than through `robots.txt`.
+
+## 0.16.10 (2026-12-10)
+
+- `serve --http-behind-proxy` now runs with `--no-identity`. A public bridge
+  behind a TLS proxy could keep sign-in off only by dropping the proxy
+  option, and then every request arrived from the proxy's address, so all
+  visitors shared one rate limit (60 requests, refilling at two a second) and
+  a busy bridge answered most of them with 429. Proxy mode with sign-in off
+  serves read-only pages and limits each visitor by the single client address
+  the proxy supplies, as proxy mode with sign-in already did.
+
+## 0.16.9 (2026-12-10)
+
+Dependency updates only; the behaviour is as in 0.16.8.
+
+- `ws` 8.23.1. Earlier versions answered every ping with a pong and set no
+  limit, so a relay that flooded the bridge with pings could exhaust its
+  memory ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)).
+- `ip-address` 10.7.7, which only the SOCKS client uses. The advisories
+  against 10.7.3 and earlier are about classifying addresses, which
+  gopherkind does not use it for, so audits are the reason it moves.
+- `socks-proxy-agent` 10.1.0 (from 8.0.5), which carries the `--proxy` route.
+
 ## 0.16.8 (2026-08-07)
 
 - relay connections can be routed through a SOCKS5 proxy with `--proxy

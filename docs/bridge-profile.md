@@ -151,7 +151,10 @@ exactly the reader it is for.
 
 An HTTP frontend MAY accept a NIP-05 identifier as an entry point. After
 resolution it SHOULD redirect to `/<npub><path>` rather than treating the
-mutable name as document identity. When a bridge has a public HTTPS origin,
+mutable name as document identity. The lookup fetches from a domain the
+visitor chose, so a bridge SHOULD refuse internal addresses when it connects,
+MUST NOT follow redirects (as NIP-05 requires of fetchers), and SHOULD bound
+the lookup's time and response size. When a bridge has a public HTTPS origin,
 authored and virtual pages SHOULD expose that npub path as their canonical URL
 and MAY emit equivalent social-preview metadata.
 
@@ -163,6 +166,15 @@ or clipboard commands as active browser behaviour.
 Frontends SHOULD serve a robots policy which prevents a bridge's proxy and
 account routes from turning into a crawler gateway while allowing authored
 documents to be indexed.
+
+Every npub is a hole, so hole pages are an endless URL space as well, and a
+robots policy binds only the crawlers that read it. A bridge SHOULD bound the
+relay-backed pages it builds at once, across all its frontends together, and
+SHOULD answer beyond that bound at once without reading a relay: HTTP `503`
+with `Retry-After`, Gemini `44`, gopher a type 3 error. So that one client
+cannot take the whole bound, a bridge SHOULD also bound each client's share of
+it, and SHOULD tell a client over its share to slow down: HTTP `429`, Gemini
+`44`, gopher a type 3 error.
 
 ## Identity features
 
@@ -199,3 +211,10 @@ client, and destructive actions SHOULD require explicit confirmation.
 The bridge MUST NOT accept credentials over gopher. A proxy for arbitrary
 `gopher://` links SHOULD reject loopback, private and link-local destinations
 and MUST NOT pass CR or LF from a client into an upstream request line.
+
+An internet-facing proxy SHOULD limit its fetches per remote host and in
+total, independently of any per-visitor limit, since a crawler spread across
+many addresses never reaches a per-visitor limit. It SHOULD refuse beyond
+those limits before resolving or connecting, with a `Retry-After` and the
+page's `gopher://` address, and its replies SHOULD carry
+`X-Robots-Tag: noindex, nofollow`.

@@ -7,7 +7,8 @@ import { resolveRoute, type Content } from './router.ts'
 import { renderGemtextMenu } from './gemtext.ts'
 import type { MenuItem } from './resolve.ts'
 import { HoleStore } from './fetch.ts'
-import { RateLimiter } from './ratelimit.ts'
+import { RateLimiter, limitKey, refuseConnection } from './ratelimit.ts'
+import { InFlightLimit, limited, gateFor, type HoleGate, isRefusal } from './inflight.ts'
 import { parseProfile, displayName } from './virtual.ts'
 import { NOTE_KIND, firstLine, isoDate } from './protocol.ts'
 import { findSecret } from './secretguard.ts'
@@ -59,14 +60,27 @@ export interface GeminiContext {
   // An npub whose hole root replaces the generic welcome page.
   home?: string
   identity?: IdentityService
+  // Relay-backed pages in flight at once, shared with the other frontends.
+  // createGeminiServer supplies one when absent; respondGemini alone has none.
+  holeLimit?: InFlightLimit | HoleGate
 }
+
+// Gemini's own status for this: 44 SLOW DOWN, with the seconds to wait.
+export const HOLE_BUSY_GEMINI = '44 10\r\n'
 
 export interface GeminiOptions extends GeminiContext {
   certFile: string
   keyFile: string
   store?: HoleStore
   limiter?: RateLimiter
+  handshakeTimeoutMs?: number
 }
+
+// A client that connects and never finishes the TLS handshake is dropped
+// after this long. No rate limit applies before the handshake, so a longer
+// allowance (Node's default is two minutes) lets anyone hold sockets open for
+// nothing.
+export const GEMINI_HANDSHAKE_TIMEOUT_MS = 10_000
 
 export interface ClientCert {
   fingerprint: string
@@ -102,16 +116,18 @@ function requestPath(rawUrl: string): string {
 export function createGeminiServer(opts: GeminiOptions): tls.Server {
   const store = opts.store ?? new HoleStore(opts.relays)
   const limiter = opts.limiter ?? new RateLimiter()
-  return tls.createServer(
+  const served: GeminiOptions = { ...opts, holeLimit: opts.holeLimit ?? new InFlightLimit() }
+  const server = tls.createServer(
     {
       cert: readFileSync(opts.certFile),
       key: readFileSync(opts.keyFile),
       requestCert: true,
       rejectUnauthorized: false,
+      handshakeTimeout: opts.handshakeTimeoutMs ?? GEMINI_HANDSHAKE_TIMEOUT_MS,
     },
     (socket) => {
       if (!limiter.allow(socket.remoteAddress ?? 'unknown')) {
-        socket.end('44 slow down\r\n')
+        refuseConnection(socket, '44 slow down\r\n')
         return
       }
       const peer = socket.getPeerCertificate()
@@ -125,8 +141,17 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
       const deadline = setTimeout(() => socket.destroy(), 30_000)
       socket.on('close', () => clearTimeout(deadline))
       socket.on('error', () => socket.destroy())
+      // A client may close its side once the request is sent; keep ours open
+      // until the response has gone. Only now the handshake is done: set on
+      // the server, it would also hold a client that leaves mid-handshake
+      // until the handshake timeout.
+      socket.allowHalfOpen = true
       let buf = ''
       let handled = false
+      // Closed before a whole request arrived: nothing to answer, close now.
+      socket.on('end', () => {
+        if (!handled) socket.end()
+      })
       socket.on('data', (chunk) => {
         if (handled) return
         buf += chunk.toString('utf8')
@@ -138,12 +163,23 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
         if (nl === -1) return
         handled = true
         const line = buf.slice(0, nl).replace(/\r$/, '')
-        respondGemini(line, opts, store, cert)
+        const client = limitKey(socket.remoteAddress ?? 'unknown')
+        respondGemini(
+          line,
+          { ...served, holeLimit: gateFor(served.holeLimit, client) },
+          store,
+          cert,
+        )
           .catch(() => '40 internal error\r\n')
           .then((out) => socket.end(out))
       })
     },
   )
+  // Node reports a handshake that runs out of time, or any other failure
+  // before the handshake completes, as tlsClientError and leaves the socket
+  // open; without this the handshake timeout would close nothing.
+  server.on('tlsClientError', (_err, socket) => socket.destroy())
+  return server
 }
 
 export async function respondGemini(
@@ -180,11 +216,14 @@ export async function respondGemini(
     }
     if (route.kind !== 'doc') return '51 bad search address\r\n'
     if (query === '') return '10 Search this hole\r\n'
-    const content = await resolveRoute(
-      { kind: 'search', pubkey: route.pubkey, npub: route.npub, path: '/', query },
-      store,
-      { virtual: ctx.virtual },
+    const content = await limited(ctx.holeLimit, () =>
+      resolveRoute(
+        { kind: 'search', pubkey: route.pubkey, npub: route.npub, path: '/', query },
+        store,
+        { virtual: ctx.virtual },
+      ),
     )
+    if (isRefusal(content)) return HOLE_BUSY_GEMINI
     return toGemini(content)
   }
 
@@ -200,7 +239,10 @@ export async function respondGemini(
   if (route.kind === 'welcome') return welcomePage(ctx, store)
   if (route.kind === 'search') return '59 bad request\r\n'
 
-  const content = await resolveRoute(route, store, { virtual: ctx.virtual })
+  const content = await limited(ctx.holeLimit, () =>
+    resolveRoute(route, store, { virtual: ctx.virtual }),
+  )
+  if (isRefusal(content)) return HOLE_BUSY_GEMINI
   return toGemini(content)
 }
 

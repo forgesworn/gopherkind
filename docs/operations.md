@@ -5,8 +5,8 @@ to `127.0.0.1`. Exposing a bridge is an explicit operator decision.
 
 ## Public reference bridge
 
-The reference deployment runs release `v0.16.8` at commit
-`8bca059cae40815b4c7b6d154f831c6d60425042`, which is the `v0.16.8` tag exactly,
+The reference deployment runs release `v0.16.20` at commit
+`99b396b19198fafa08f7d0a576eafcd360a60218`, which is the `v0.16.20` tag exactly,
 so the image and the project page served from that checkout are the same
 release with nothing on top:
 
@@ -19,11 +19,17 @@ filesystem, a persistent state mount, automatic restart and explicit CPU,
 memory and process limits. The deployment exposes Gopher on TCP 70 and Gemini
 on TCP 1965; web traffic shares the host's existing Caddy listener on 443.
 Port 8070 is bound to `127.0.0.1`, and the same-host Caddy proxy is its only
-caller. The bridge runs with `--http-behind-proxy`,
-`--no-local-trust` and the HTTPS URL above, so NIP-07 and NIP-46 identity are
-available without granting proxy traffic local-operator authority.
+caller. The bridge runs with `--http-behind-proxy`, `--no-local-trust`,
+`--no-identity` and the HTTPS URL above. Its pages are read-only: nobody
+signs in through it, over HTTP or Gemini, and proxy traffic has no
+local-operator authority. Each visitor is rate-limited by the single client
+address Caddy supplies. The gopherspace proxy also limits its fetches per
+remote host and in total, and hole pages that read relays share one cap across
+gopher, Gemini and HTTP, whoever is asking.
 
-The bridge serves the project's own hole as its front page, and pins it:
+To serve the project's own hole as its front page and pin it, the bridge
+takes the options below. The reference bridge does not pass them at present,
+so its front page is the generic welcome.
 
 ```sh
 --home npub18y4d9g6gjc8n6vkqdq0wphh5zzt6zna9tleyvhwzw063pvr5p4fsv05p0s \
@@ -39,12 +45,13 @@ fetched. Every npub is a hole, so a well-formed one always resolves to
 something: with the authored root missing, the front page becomes that npub's
 virtual hole, which on a relay outage means an almost empty page rather than an
 obvious error. The generic welcome only returns if `--home` is not an npub at
-all. That is the real reason the project relay belongs in the bridge's own
-`--relay` set: it is the front page's only source, and nothing else covers for
-it. The popular relays are not a safety net here: relay.damus.io rejected
-kind 31436 outright when the bridge was first deployed (it accepted a probe
-document on 2026-08-07), and any of them can change kind policy or retention
-without notice.
+all. So the hole served as `--home` must be on relays the bridge can read
+without signing in, since a bridge holds no key. The project's own relay no
+longer serves anonymous reads, which is why it left the default relays, and it
+cannot be the front page's source. The popular relays are not a safety net
+either: relay.damus.io rejected kind 31436 outright when the bridge was first
+deployed (it accepted a probe document on 2026-08-07), and any of them can
+change kind policy or retention without notice.
 
 Its NIP-05 name is served statically by the proxy rather than by the bridge.
 A bridge is a window onto relays, and who owns a name at a hostname is the
@@ -81,6 +88,15 @@ container remains the only gopherkind-specific runtime: it runs read-only as
 the unprivileged `node` user with automatic restart, a health check, a
 persistent state mount, dropped capabilities and explicit CPU, memory and
 process limits.
+
+Two parts of that fragment answer a flood before it reaches the bridge.
+`unhealthy_request_count` caps the requests Caddy has in flight to the bridge
+and answers the rest with an immediate `503`, so a flood is refused at the
+proxy instead of queueing behind the bridge. A path rule answers `410` for one
+hole whose game gives every move a new URL, which a crawler swarm walked at
+about 700 requests a second on 16 December 2026. The bridge's own proxy limits
+(see [troubleshooting](troubleshooting.md)) now refuse such a crawl as well;
+the path rule stays until they have held under real traffic.
 
 ## Native service
 
@@ -142,8 +158,11 @@ host. The proxy must preserve `Host`, set `X-Forwarded-Proto: https`, and
 replace `X-Forwarded-For` with the single client address. The last rule lets
 the bridge rate-limit visitors separately without accepting a spoofed or
 ambiguous chain. `--http-behind-proxy` refuses to start without an HTTPS
-`--http-url` and `--no-local-trust`. Omit that option and add `--no-identity`
-for a direct, read-only plaintext HTTP deployment.
+`--http-url` and `--no-local-trust`. Add `--no-identity` to it for a proxied
+bridge without sign-in: pages stay read-only and each visitor keeps a
+separate rate limit. Omit `--http-behind-proxy` and add `--no-identity` for a
+direct, read-only plaintext HTTP deployment, where every request counts
+against the address it arrives from.
 
 ## After deploying a new version
 

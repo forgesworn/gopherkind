@@ -1,4 +1,5 @@
 import { SimplePool } from 'nostr-tools/pool'
+import { normalizeURL } from 'nostr-tools/utils'
 import type { Event, Filter } from 'nostr-tools'
 import { TtlLru } from './lru.ts'
 import {
@@ -44,7 +45,27 @@ export interface PoolLike {
   querySync(relays: string[], filter: Filter, opts: { maxWait: number }): Promise<Event[]>
   publish(relays: string[], event: Event): Promise<string>[]
   ensureRelay(url: string): Promise<{ onnotice: (() => void) | ((msg: string) => void) }>
+  // Drop these relays' connections. Optional so simple test doubles can skip it.
+  close?(relays: string[]): void
   destroy(): void
+}
+
+export interface HoleStoreOptions {
+  idleRelayCloseMs?: number
+}
+
+// How long a relay outside the bridge's own set may sit unused before its
+// connection is closed. Long enough that one page's several reads of an
+// author share a connection, short enough that a crawl over many authors
+// does not leave a socket open to every relay any of them lists.
+export const IDLE_RELAY_CLOSE_MS = 15_000
+
+function relayKey(url: string): string {
+  try {
+    return normalizeURL(url)
+  } catch {
+    return url
+  }
 }
 
 export interface ThreadView {
@@ -79,13 +100,20 @@ export class HoleStore {
   )
   private hintCache = new TtlLru<string[]>(200, 30 * MINUTE)
   private noticesSilenced = false
+  private ownRelays: Set<string>
+  private relayUses = new Map<string, number>()
+  private idleRelayTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private idleRelayCloseMs: number
 
   constructor(
     relays: string[],
     pool?: PoolLike,
     filterUntrustedRelays?: (urls: readonly string[]) => Promise<string[]>,
+    options: HoleStoreOptions = {},
   ) {
     this.relays = relays
+    this.ownRelays = new Set(relays.map(relayKey))
+    this.idleRelayCloseMs = options.idleRelayCloseMs ?? IDLE_RELAY_CLOSE_MS
     trustRelayUrls(relays)
     this.pool = pool ?? new SimplePool()
     // Injected pools are test doubles which do not open sockets. Preserve their
@@ -97,9 +125,44 @@ export class HoleStore {
   private async query(filter: Filter, maxWait: number, relays = this.relays): Promise<Event[]> {
     try {
       await this.silenceNotices()
-      return await this.pool.querySync(relays, filter, { maxWait })
+      return await this.usingRelays(relays, () => this.pool.querySync(relays, filter, { maxWait }))
     } catch {
       return []
+    }
+  }
+
+  // Relays outside the bridge's own set are opened to read, or publish for,
+  // one author: an outbox relay or a remembered hint. SimplePool keeps every
+  // connection it opens until the process ends, so count the operations
+  // using each such relay and close its connection once it has sat unused
+  // for idleRelayCloseMs. The bridge's own relays stay open.
+  private async usingRelays<T>(relays: readonly string[], work: () => Promise<T>): Promise<T> {
+    const outside = [...new Set(relays.map(relayKey))].filter((url) => !this.ownRelays.has(url))
+    for (const url of outside) {
+      const timer = this.idleRelayTimers.get(url)
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        this.idleRelayTimers.delete(url)
+      }
+      this.relayUses.set(url, (this.relayUses.get(url) ?? 0) + 1)
+    }
+    try {
+      return await work()
+    } finally {
+      for (const url of outside) {
+        const left = (this.relayUses.get(url) ?? 1) - 1
+        if (left > 0) {
+          this.relayUses.set(url, left)
+          continue
+        }
+        this.relayUses.delete(url)
+        const timer = setTimeout(() => {
+          this.idleRelayTimers.delete(url)
+          if (!this.relayUses.has(url)) this.pool.close?.([url])
+        }, this.idleRelayCloseMs)
+        timer.unref?.()
+        this.idleRelayTimers.set(url, timer)
+      }
     }
   }
 
@@ -545,7 +608,9 @@ export class HoleStore {
 
   async publishForAuthor(ev: Event): Promise<{ accepted: number; total: number }> {
     const relays = await this.authorRelays(ev.pubkey)
-    const results = await Promise.allSettled(this.pool.publish(relays, ev))
+    const results = await this.usingRelays(relays, () =>
+      Promise.allSettled(this.pool.publish(relays, ev)),
+    )
     return {
       accepted: results.filter((result) => result.status === 'fulfilled').length,
       total: relays.length,
@@ -558,6 +623,8 @@ export class HoleStore {
   }
 
   close(): void {
+    for (const timer of this.idleRelayTimers.values()) clearTimeout(timer)
+    this.idleRelayTimers.clear()
     this.pool.destroy()
   }
 }

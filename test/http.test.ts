@@ -12,6 +12,8 @@ import { createHttpServer, type HttpOptions } from '../src/http.ts'
 import { PairingStore } from '../src/identity.ts'
 import { esc } from '../src/html.ts'
 import { RateLimiter } from '../src/ratelimit.ts'
+import { ProxyBudget } from '../src/proxybudget.ts'
+import type { Content } from '../src/router.ts'
 import { docToTemplate } from '../src/publish.ts'
 import { NIP98_KIND } from '../src/nip07.ts'
 import { makeStore, npub, note, pubkey, sk, testSigner } from './helpers.ts'
@@ -984,4 +986,123 @@ test('a failed proxy fetch carries no "read it directly" note', async (t) => {
   // The fetch fails (no such host), so the note must not appear on an error.
   assert.equal(res.status, 502)
   assert.doesNotMatch(body, /Proxied from gopherspace/)
+})
+
+test('the gopherspace proxy', async (t) => {
+  const fetched: Content = {
+    kind: 'text',
+    title: 'gopher://1.2.3.4/0/x',
+    body: 'hello, gopherspace',
+  }
+
+  await t.test('a proxied page asks not to be indexed', async (t2) => {
+    const base = await start(t2, { proxyFetch: async () => fetched })
+    const res = await fetch(`${base}/gopher/1.2.3.4/0/x`)
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow')
+    assert.match(await res.text(), /hello, gopherspace/)
+  })
+
+  await t.test('blocked and malformed addresses are not indexed either', async (t2) => {
+    const base = await start(t2, { proxyFetch: async () => fetched })
+    const blocked = await fetch(`${base}/gopher/127.0.0.1/0/x`)
+    assert.equal(blocked.status, 502)
+    assert.equal(blocked.headers.get('x-robots-tag'), 'noindex, nofollow')
+    await blocked.text()
+    const bad = await fetch(`${base}/gopher/`)
+    assert.equal(bad.status, 400)
+    assert.equal(bad.headers.get('x-robots-tag'), 'noindex, nofollow')
+    await bad.text()
+  })
+
+  await t.test('a busy host refuses at once and other hosts still load', async (t2) => {
+    let finish = (): void => {}
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    let started = (): void => {}
+    const inFlight = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    // Never leave the held fetch hanging, even when an assertion fails.
+    t2.after(() => finish())
+    const hosts: string[] = []
+    const base = await start(t2, {
+      proxyBudget: new ProxyBudget({ maxPerHost: 1 }),
+      proxyFetch: async (target) => {
+        hosts.push(target.host)
+        // Hold only the first fetch, so a budget that let the second through
+        // fails here at once rather than waiting on the gate.
+        if (hosts.length === 1) {
+          started()
+          await gate
+        }
+        return fetched
+      },
+    })
+    const slow = fetch(`${base}/gopher/1.2.3.4/0/x`)
+    await inFlight
+    const second = await fetch(`${base}/gopher/1.2.3.4/0/y`)
+    assert.equal(second.status, 503)
+    assert.equal(second.headers.get('retry-after'), '10')
+    assert.equal(second.headers.get('x-robots-tag'), 'noindex, nofollow')
+    const body = await second.text()
+    assert.match(body, /<h1>Busy<\/h1>/)
+    // the reader can still leave the proxy for the original address
+    assert.match(body, /gopher:\/\/1\.2\.3\.4\/0\/y/)
+    const other = await fetch(`${base}/gopher/5.6.7.8/0/x`)
+    assert.equal(other.status, 200)
+    await other.text()
+    finish()
+    const first = await slow
+    assert.equal(first.status, 200)
+    await first.text()
+    // the refused request never reached the fetcher
+    assert.deepEqual(hosts, ['1.2.3.4', '5.6.7.8'])
+  })
+
+  await t.test('a crawled host is held to its rate with 429', async (t2) => {
+    const base = await start(t2, {
+      proxyBudget: new ProxyBudget({ hostBurst: 2, hostPerSec: 0.5 }),
+      proxyFetch: async () => fetched,
+    })
+    for (const step of ['a', 'b']) {
+      const ok = await fetch(`${base}/gopher/1.2.3.4/0/${step}`)
+      assert.equal(ok.status, 200)
+      await ok.text()
+    }
+    const res = await fetch(`${base}/gopher/1.2.3.4/0/c`)
+    assert.equal(res.status, 429)
+    assert.equal(res.headers.get('retry-after'), '2')
+    assert.match(await res.text(), /to spare that server/)
+  })
+
+  await t.test('a refusal comes before any DNS lookup', async (t2) => {
+    const base = await start(t2, {
+      proxyBudget: new ProxyBudget({ maxInFlight: 0 }),
+      proxyFetch: async () => fetched,
+    })
+    // a lookup of this name would fail and answer 502 Blocked
+    const res = await fetch(`${base}/gopher/example.invalid/1/`)
+    assert.equal(res.status, 503)
+    assert.match(await res.text(), /as many gopher pages as it can at once/)
+  })
+
+  await t.test('a fetch that throws still frees its place', async (t2) => {
+    let calls = 0
+    const base = await start(t2, {
+      proxyBudget: new ProxyBudget({ maxInFlight: 1 }),
+      proxyFetch: async () => {
+        calls += 1
+        if (calls === 1) throw new Error('upstream exploded')
+        return fetched
+      },
+    })
+    const failed = await fetch(`${base}/gopher/1.2.3.4/0/x`)
+    assert.equal(failed.status, 500)
+    await failed.text()
+    const next = await fetch(`${base}/gopher/5.6.7.8/0/x`)
+    assert.equal(next.status, 200)
+    await next.text()
+  })
 })
