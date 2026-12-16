@@ -10,7 +10,7 @@ import {
   type BridgeAddr,
 } from './render.ts'
 import { HoleStore } from './fetch.ts'
-import { RateLimiter } from './ratelimit.ts'
+import { RateLimiter, refuseConnection } from './ratelimit.ts'
 import { BUSY, InFlightLimit, limited } from './inflight.ts'
 import { resolveRoute, type Content } from './router.ts'
 import { parseProfile, displayName } from './virtual.ts'
@@ -52,7 +52,7 @@ export function createGopherServer(opts: ServeOptions): net.Server {
   const served: ServeOptions = { ...opts, holeLimit: opts.holeLimit ?? new InFlightLimit() }
   return net.createServer((socket) => {
     if (!limiter.allow(socket.remoteAddress ?? 'unknown')) {
-      socket.end(renderError('rate limited, slow down'))
+      refuseConnection(socket, renderError('rate limited, slow down'))
       return
     }
     const local = isLoopback(socket.remoteAddress)

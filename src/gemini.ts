@@ -7,7 +7,7 @@ import { resolveRoute, type Content } from './router.ts'
 import { renderGemtextMenu } from './gemtext.ts'
 import type { MenuItem } from './resolve.ts'
 import { HoleStore } from './fetch.ts'
-import { RateLimiter } from './ratelimit.ts'
+import { RateLimiter, refuseConnection } from './ratelimit.ts'
 import { BUSY, InFlightLimit, limited } from './inflight.ts'
 import { parseProfile, displayName } from './virtual.ts'
 import { NOTE_KIND, firstLine, isoDate } from './protocol.ts'
@@ -119,7 +119,7 @@ export function createGeminiServer(opts: GeminiOptions): tls.Server {
     },
     (socket) => {
       if (!limiter.allow(socket.remoteAddress ?? 'unknown')) {
-        socket.end('44 slow down\r\n')
+        refuseConnection(socket, '44 slow down\r\n')
         return
       }
       const peer = socket.getPeerCertificate()

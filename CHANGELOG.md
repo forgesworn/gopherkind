@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Connections the gopher and Gemini servers refuse for sending too fast are now
+  closed properly. The refusal was written but the socket was never read, so
+  the server never learned that the client had gone and kept the socket's
+  descriptor, and the memory behind it, for the life of the process: one per
+  refused connection. A Gemini crawler on the reference bridge made about 5
+  connections a second, and the bridge's memory climbed by several MiB a
+  minute towards its limit. A refused gopher client that reset the connection
+  also crashed the process. The refused request is now read and discarded,
+  errors are handled, and the socket is destroyed after 5 seconds if the client
+  never closes.
+
 ## 0.16.13 (2026-12-16)
 
 - NIP-05 lookups that the HTTP frontend makes for a visitor (`/go` and
