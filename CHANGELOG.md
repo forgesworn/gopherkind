@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.21 (2026-12-16)
 
 - A crawl through the gopherspace proxy can no longer lock readers out of a
   host. The proxy's limits per remote host and in total are shared, so a
