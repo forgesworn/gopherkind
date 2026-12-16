@@ -5,8 +5,8 @@ to `127.0.0.1`. Exposing a bridge is an explicit operator decision.
 
 ## Public reference bridge
 
-The reference deployment runs release `v0.16.20` at commit
-`99b396b19198fafa08f7d0a576eafcd360a60218`, which is the `v0.16.20` tag exactly,
+The reference deployment runs release `v0.16.21` at commit
+`a9b283e7e4724b258cce3205ebd824ecc0c0102d`, which is the `v0.16.21` tag exactly,
 so the image and the project page served from that checkout are the same
 release with nothing on top:
 
@@ -93,11 +93,14 @@ process limits.
 Two parts of that fragment answer a flood before it reaches the bridge.
 `unhealthy_request_count` caps the requests Caddy has in flight to the bridge
 and answers the rest with an immediate `503`, so a flood is refused at the
-proxy instead of queueing behind the bridge. A path rule answers `410` for one
-hole whose game gives every move a new URL, which a crawler swarm walked at
-about 700 requests a second on 16 December 2026. The bridge's own proxy limits
-(see [troubleshooting](troubleshooting.md)) now refuse such a crawl as well;
-the path rule stays until they have held under real traffic.
+proxy instead of queueing behind the bridge. Two path rules answer `410`
+before the bridge: one for a hole whose game gives every move a new URL, which
+a crawler swarm walked at about 700 requests a second on 16 December 2026, and
+one for bitreich.org's PHAROS, a Gopher proxy to the Internet Archive that the
+same day's crawlers walked through the bridge. The bridge's own proxy limits
+(see [troubleshooting](troubleshooting.md)) now refuse such a crawl as well,
+holding part of each limit back for readers; the path rules stay until those
+limits have held under real traffic.
 
 ## Native service
 
