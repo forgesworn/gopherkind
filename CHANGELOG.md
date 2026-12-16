@@ -6,9 +6,9 @@
   closed properly. The refusal was written but the socket was never read, so
   the server never learned that the client had gone and kept the socket's
   descriptor, and the memory behind it, for the life of the process: one per
-  refused connection. A Gemini crawler on the reference bridge made about 5
-  connections a second, and the bridge's memory climbed by several MiB a
-  minute towards its limit. A refused gopher client that reset the connection
+  refused connection. One Gemini client on the reference bridge made about 2
+  connections a second against a limit of 1 a second, and the bridge reached
+  483 MiB of its 512 MiB limit 41 minutes after starting. A refused gopher client that reset the connection
   also crashed the process. The refused request is now read and discarded,
   errors are handled, and the socket is destroyed after 5 seconds if the client
   never closes.
