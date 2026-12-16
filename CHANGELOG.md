@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.20 (2026-12-16)
 
 - Gemini now drops a client that connects but does not finish the TLS
   handshake within 10 s. Node's handshake timeout only reports the failure and
