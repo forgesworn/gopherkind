@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.19 (2026-12-16)
 
 - The project's own relay is no longer a default relay. It has refused
   anonymous reads since October, and a bridge holds no key to sign in with,
