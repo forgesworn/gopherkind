@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- The bridge now closes its connection to a relay outside its own set once
+  nothing has used it for 15 seconds. Reading an author goes through the
+  relays that author lists for publishing, and through relay hints from links,
+  and the relay pool kept every such connection open until the process
+  ended. Crawled across many authors, the reference bridge held 145
+  connections to 110 relays after 25 minutes, and the number only grew. The
+  bridge's own relays stay open, and a relay another read is still using is
+  not closed.
+
 ## 0.16.14 (2026-12-16)
 
 - Connections the gopher and Gemini servers refuse for sending too fast are now
