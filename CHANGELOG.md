@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- The HTTP bridge's gopherspace proxy now limits its fetches per remote host
+  and in total, whoever is asking. A crawler swarm of thousands of addresses,
+  about one request each, walked a gopher game's endless move URLs through a
+  public bridge at about 700 a second: the per-visitor limit never saw it, the
+  bridge sat at its CPU limit and kept restarting, and every request also
+  landed on the game's own server. A host now gets 20 requests and then one every two
+  seconds, with at most 4 fetches to it and 24 in all at once. Past those
+  limits the bridge answers at once with `429` or `503`, a `Retry-After` and
+  the page's `gopher://` address, before any DNS lookup or connection.
+- Every reply from the proxy now carries `X-Robots-Tag: noindex, nofollow`,
+  for crawlers that arrive by a link rather than through `robots.txt`.
+
 ## 0.16.10 (2026-12-10)
 
 - `serve --http-behind-proxy` now runs with `--no-identity`. A public bridge
