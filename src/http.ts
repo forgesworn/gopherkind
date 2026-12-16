@@ -36,7 +36,7 @@ import {
 import { holeRef } from './gemtext.ts'
 import { aboutContent, ABOUT_PATH } from './about.ts'
 import { FAVICON_PNG, APPLE_TOUCH_ICON_PNG, SHARE_IMAGE_PNG } from './assets.ts'
-import { resolveClientTarget, type ClientTarget } from './target.ts'
+import { resolvePublicTarget, type ClientTarget } from './target.ts'
 import {
   docToTemplate,
   publishDocument,
@@ -660,10 +660,10 @@ async function handle(
     const input = (url.searchParams.get('npub') ?? '').trim()
     if (input === '') return redirect('/')
     try {
-      // A NIP-05 name sends the bridge to a domain the visitor chose, so it
-      // shares the hole pages' limit and deadline.
+      // A NIP-05 name sends the bridge to a domain the visitor chose, so the
+      // lookup refuses internal addresses and shares the hole pages' limit.
       const target = await limited(opts.holeLimit, () =>
-        (opts.resolveTarget ?? resolveClientTarget)(input),
+        (opts.resolveTarget ?? resolvePublicTarget)(input),
       )
       if (target === BUSY) return holeBusy(signedIn)
       return redirect(targetLocation(target))
@@ -761,7 +761,7 @@ async function handle(
   if (firstSegment.includes('@')) {
     try {
       const target = await limited(opts.holeLimit, () =>
-        (opts.resolveTarget ?? resolveClientTarget)(path.slice(1)),
+        (opts.resolveTarget ?? resolvePublicTarget)(path.slice(1)),
       )
       if (target === BUSY) return holeBusy(signedIn)
       if (target.kind !== 'hole') throw new Error('not a Nostr identity')

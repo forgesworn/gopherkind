@@ -1,7 +1,7 @@
 import * as nip19 from 'nostr-tools/nip19'
 import { queryProfile } from 'nostr-tools/nip05'
 import { DOC_KIND, LONG_FORM_KIND, isValidDocPath } from './protocol.ts'
-import { safeRelayUrls } from './netguard.ts'
+import { getPublicHttps, safeRelayUrls } from './netguard.ts'
 
 // One parser for everything a client can point at: a Nostr hole (npub,
 // nprofile, naddr, with or without a path) or a traditional gopher server.
@@ -146,6 +146,39 @@ async function defaultNip05Resolver(fullname: string): Promise<string | null> {
   return profile?.pubkey ?? null
 }
 
+export const NIP05_TIMEOUT_MS = 5_000
+export const NIP05_MAX_BYTES = 256 * 1024
+const HEX_PUBKEY_RE = /^[0-9a-f]{64}$/
+
+// For lookups the bridge makes because a remote visitor named the domain:
+// internal addresses are refused, redirects ignored (NIP-05 says fetchers
+// MUST), and the exchange bounded in time and size. The CLI keeps the
+// library default, since its user fetches on their own behalf.
+export async function publicNip05Resolver(
+  fullname: string,
+  get: typeof getPublicHttps = getPublicHttps,
+): Promise<string | null> {
+  const at = fullname.lastIndexOf('@')
+  if (at <= 0) return null
+  const name = fullname.slice(0, at)
+  const domain = fullname.slice(at + 1).toLowerCase()
+  const body = await get(
+    `https://${domain}/.well-known/nostr.json?name=${encodeURIComponent(name)}`,
+    { timeoutMs: NIP05_TIMEOUT_MS, maxBytes: NIP05_MAX_BYTES },
+  )
+  if (body === null) return null
+  let json: unknown
+  try {
+    json = JSON.parse(body)
+  } catch {
+    return null
+  }
+  const names = (json as { names?: unknown } | null)?.names
+  if (typeof names !== 'object' || names === null || !Object.hasOwn(names, name)) return null
+  const pubkey = (names as Record<string, unknown>)[name]
+  return typeof pubkey === 'string' && HEX_PUBKEY_RE.test(pubkey) ? pubkey : null
+}
+
 // Async form: everything parseClientTarget accepts, plus NIP-05 names
 // like someone@example.org[/path], resolved over HTTPS.
 export async function resolveClientTarget(
@@ -167,6 +200,11 @@ export async function resolveClientTarget(
     return { kind: 'hole', pubkey, npub, path: normalisePath(m[2] ?? '/') }
   }
   return parseClientTarget(input)
+}
+
+// The bridge's form, for targets a remote visitor typed.
+export function resolvePublicTarget(input: string): Promise<ClientTarget> {
+  return resolveClientTarget(input, publicNip05Resolver)
 }
 
 export function parseClientTarget(input: string): ClientTarget {

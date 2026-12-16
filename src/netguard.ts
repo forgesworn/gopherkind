@@ -1,4 +1,5 @@
 import { isIP, type LookupFunction } from 'node:net'
+import https from 'node:https'
 import { lookup as dnsLookup } from 'node:dns'
 import { lookup } from 'node:dns/promises'
 import process from 'node:process'
@@ -296,6 +297,85 @@ export const publicLookup: LookupFunction = (hostname, options, callback) => {
       return
     }
     callback(null, selected.address, selected.family)
+  })
+}
+
+export interface HttpsGetLimits {
+  timeoutMs: number
+  maxBytes: number
+}
+
+// Test seam only: a lookup that admits loopback and a CA for a test server.
+export interface HttpsGetTransport {
+  lookup?: LookupFunction
+  ca?: string
+}
+
+// GET an https:// URL whose host a remote visitor chose. publicLookup refuses
+// internal addresses at connect time and pins the checked one (Node skips the
+// lookup for an IP literal, so a literal is checked here first), redirects are
+// never followed, and the whole exchange is bounded in time and in size. A
+// refusal, a failure or any answer but 200 resolves to null. Direct, like the
+// gopher proxy: the SOCKS proxy carries relay connections only.
+export function getPublicHttps(
+  url: string,
+  limits: HttpsGetLimits,
+  transport: HttpsGetTransport = {},
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let req: ReturnType<typeof https.get> | undefined
+    const finish = (body: string | null): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      req?.destroy()
+      resolve(body)
+    }
+    try {
+      const host = new URL(url).hostname.replace(/^\[|\]$/g, '')
+      if (isIP(host) !== 0 && isBlockedAddress(host)) {
+        finish(null)
+        return
+      }
+      req = https.get(
+        url,
+        {
+          agent: false,
+          lookup: transport.lookup ?? publicLookup,
+          ...(transport.ca === undefined ? {} : { ca: transport.ca }),
+          headers: { accept: 'application/json' },
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            res.resume()
+            finish(null)
+            return
+          }
+          const declared = Number(res.headers['content-length'])
+          if (Number.isFinite(declared) && declared > limits.maxBytes) {
+            finish(null)
+            return
+          }
+          const chunks: Buffer[] = []
+          let size = 0
+          res.on('data', (chunk: Buffer) => {
+            size += chunk.length
+            if (size > limits.maxBytes) finish(null)
+            else chunks.push(chunk)
+          })
+          res.on('end', () => finish(Buffer.concat(chunks).toString('utf8')))
+          res.on('error', () => finish(null))
+          res.on('close', () => finish(null))
+        },
+      )
+    } catch {
+      finish(null)
+      return
+    }
+    req.on('error', () => finish(null))
+    timer = setTimeout(() => finish(null), limits.timeoutMs)
   })
 }
 
