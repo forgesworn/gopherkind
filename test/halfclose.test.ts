@@ -75,7 +75,9 @@ async function gopherServer(t: test.TestContext): Promise<() => net.Socket> {
   return () => net.connect({ port, host: '127.0.0.1', allowHalfOpen: true })
 }
 
-async function geminiServer(t: test.TestContext): Promise<() => net.Socket> {
+async function geminiServer(
+  t: test.TestContext,
+): Promise<{ open: () => net.Socket; port: number }> {
   const dir = mkdtempSync(path.join(tmpdir(), 'gopherkind-halfclose-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const files = ensureSelfSignedCert(dir, 'localhost')
@@ -89,10 +91,11 @@ async function geminiServer(t: test.TestContext): Promise<() => net.Socket> {
   })
   const port = await listen(server)
   t.after(() => server.close())
-  return () => {
+  const open = (): net.Socket => {
     const options = { port, host: '127.0.0.1', rejectUnauthorized: false, allowHalfOpen: true }
     return tls.connect(options)
   }
+  return { open, port }
 }
 
 test('gopher answers a client that half-closes after its selector', async (t) => {
@@ -115,7 +118,7 @@ test('gopher closes at once on a client that leaves before a whole selector', {
 })
 
 test('Gemini answers a client that closes its side after the request', async (t) => {
-  const open = await geminiServer(t)
+  const { open } = await geminiServer(t)
   const kept = await ask(open(), `gemini://localhost/${npub}\r\n`, false)
   assert.match(kept.reply, /^20 /, 'a client that keeps its side open is answered')
   const halfClosed = await ask(open(), `gemini://localhost/${npub}\r\n`, true)
@@ -125,8 +128,20 @@ test('Gemini answers a client that closes its side after the request', async (t)
 test('Gemini closes at once on a client that leaves before a whole request', {
   timeout: 5_000,
 }, async (t) => {
-  const open = await geminiServer(t)
+  const { open } = await geminiServer(t)
   const out = await ask(open(), `gemini://localhost/${npub}`, true)
   assert.equal(out.reply, '', 'nothing is answered')
   assert.ok(out.ms < 2_000, `closed after ${out.ms} ms, not left to the timers`)
+})
+
+test('Gemini closes at once on a client that leaves mid-handshake', {
+  timeout: 5_000,
+}, async (t) => {
+  const { port } = await geminiServer(t)
+  // Plain TCP: no bytes at all, then a partial ClientHello record header.
+  for (const request of ['', '\x16\x03\x01\x02\x00\x01']) {
+    const socket = net.connect({ port, host: '127.0.0.1', allowHalfOpen: true })
+    const out = await ask(socket, request, true)
+    assert.ok(out.ms < 2_000, `closed after ${out.ms} ms, not left to the handshake timeout`)
+  }
 })
