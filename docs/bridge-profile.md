@@ -151,7 +151,10 @@ exactly the reader it is for.
 
 An HTTP frontend MAY accept a NIP-05 identifier as an entry point. After
 resolution it SHOULD redirect to `/<npub><path>` rather than treating the
-mutable name as document identity. When a bridge has a public HTTPS origin,
+mutable name as document identity. The lookup fetches from a domain the
+visitor chose, so a bridge SHOULD refuse internal addresses when it connects,
+MUST NOT follow redirects (as NIP-05 requires of fetchers), and SHOULD bound
+the lookup's time and response size. When a bridge has a public HTTPS origin,
 authored and virtual pages SHOULD expose that npub path as their canonical URL
 and MAY emit equivalent social-preview metadata.
 

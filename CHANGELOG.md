@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- NIP-05 lookups that the HTTP frontend makes for a visitor (`/go` and
+  `/name@domain`) no longer use the library's fetch. The bridge resolves the
+  visitor's domain itself and refuses loopback, private and link-local
+  addresses at connection time, as the gopher proxy does, and refuses such
+  an address written as an IP literal before connecting. It ignores
+  redirects, gives up after 5 seconds and refuses an answer larger than
+  256 KiB. Only a 64-character lowercase hex key for the exact name is
+  accepted. The CLI keeps the library's lookup, since its user fetches on
+  their own behalf.
+
 ## 0.16.12 (2026-12-16)
 
 - Hole pages now share one cap across gopher, Gemini and HTTP: at most 16
