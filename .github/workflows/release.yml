@@ -48,6 +48,6 @@ jobs:
   npm-release:
     needs: github-release
     if: vars.NPM_PUBLISH_ENABLED == 'true'
-    uses: forgesworn/anvil/.github/workflows/release.yml@ac7727cccb5d4ac7ad0aa71b1b775e6120a369b3 # v0
+    uses: forgesworn/anvil/.github/workflows/release.yml@4d91c690864fb38fcc0b7dd6a5cc8f6e2c2e546b # v0
     with:
       tag: ${{ inputs.tag || '' }}
